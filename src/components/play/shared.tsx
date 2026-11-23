@@ -51,6 +51,7 @@ export type RoomState = {
   me: string | null;
   custom_topic: string | null;
   rematch_code: string | null;
+  max_players: number | null;
   venue: string | null;
   categories: { id: string; name: string; emoji: string }[];
   players: RoomPlayer[];
@@ -232,7 +233,13 @@ export const playErrors: Record<string, string> = {
   code_taken: "That room code is taken. Try another.",
   room_not_found: "No room with that code. Check it with your friend.",
   room_finished: "That game has finished. Ask for the rematch code.",
-  room_full: "This room is full (30 players).",
+  room_full: "This room is full. Ask the host to add a seat, or make your own room.",
+  room_started: "This game has already started. Ask for the rematch code when it ends.",
+  waiting_for_players: "Waiting for everyone to join first.",
+  seats_below_players: "There are already more players in than that.",
+  teams_even: "Teams need an even number of players.",
+  seats_2_to_8: "Pick between 2 and 8 players.",
+  host_cannot_leave: "You're the host. Close the room by leaving this screen.",
   pass_mode_one_phone: "This room is played on one phone. Ask the host to add you.",
   not_enough_questions: "Not enough checked questions for that choice yet. Pick another category or add one.",
   pick_a_category: "Pick at least one category, or type your own topic.",

@@ -30,13 +30,12 @@ function Form({ hostName }: { hostName: string }) {
   const [count, setCount] = useState(10);
   const [seconds, setSeconds] = useState(20);
   const [guests, setGuests] = useState<string[]>(["", ""]);
+  const [seats, setSeats] = useState(2);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [venue, setVenue] = useState<string | null>(null);
 
   useEffect(() => {
     setCode(suggest(hostName));
-    setVenue(new URLSearchParams(window.location.search).get("venue"));
     supabase().from("trivia_categories").select("id, name, emoji").eq("is_active", true).order("sort_order").then(({ data }) => setCats((data as Cat[]) ?? []));
     fetch("/api/ai/status").then((r) => r.json()).then((d) => setAi(Boolean(d.enabled))).catch(() => setAi(false));
   }, [hostName]);
@@ -64,8 +63,9 @@ function Form({ hostName }: { hostName: string }) {
       p_custom_topic: useTopic ? topic.trim() : null,
       p_count: count,
       p_seconds: seconds,
-      p_venue_slug: venue,
+      p_venue_slug: null,
       p_guests: mode === "pass" ? guests.map((g) => g.trim()).filter(Boolean) : [],
+      p_max_players: mode === "pass" ? null : seats,
     });
     setBusy(false);
     if (error) return setError(playError(error));
@@ -104,7 +104,17 @@ function Form({ hostName }: { hostName: string }) {
           <h2 className="mb-2 font-display text-2xl font-bold">Mode</h2>
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Mode">
             {MODES.map((m) => (
-              <button type="button" role="radio" aria-checked={mode === m.key} key={m.key} className={chip(mode === m.key)} onClick={() => setMode(m.key)}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={mode === m.key}
+                key={m.key}
+                className={chip(mode === m.key)}
+                onClick={() => {
+                  setMode(m.key);
+                  if (m.key === "teams" && seats % 2 !== 0) setSeats(seats + 1 > 8 ? 8 : seats + 1);
+                }}
+              >
                 <span className="text-2xl" aria-hidden>{m.emoji}</span>
                 <span className="block font-display text-lg font-bold">{m.name}</span>
                 <span className="block text-xs text-ink/65">{m.blurb}</span>
@@ -112,6 +122,30 @@ function Form({ hostName }: { hostName: string }) {
             ))}
           </div>
         </section>
+
+        {mode !== "pass" && (
+          <section>
+            <h2 className="mb-1 font-display text-2xl font-bold">How many players?</h2>
+            <p className="mb-3 text-sm text-ink/65">
+              Including you. The game starts by itself the moment {seats === 2 ? "your friend joins" : `all ${seats} are in`}.
+            </p>
+            <select
+              aria-label="Number of players"
+              className="w-full rounded-xl border border-ink/25 bg-black/25 px-4 py-3 font-display text-2xl font-bold"
+              value={seats}
+              onChange={(e) => setSeats(Number(e.target.value))}
+            >
+              {[2, 3, 4, 5, 6, 7, 8]
+                .filter((n) => mode !== "teams" || n % 2 === 0)
+                .map((n) => (
+                  <option key={n} value={n}>
+                    {n} players{mode === "teams" ? ` (${n / 2} vs ${n / 2})` : n === 2 ? " (1 vs 1)" : ""}
+                  </option>
+                ))}
+            </select>
+            {mode === "teams" && <p className="mt-2 text-sm text-ink/65">Teams need an even number: 2 sides of equal size.</p>}
+          </section>
+        )}
 
         {mode === "pass" && (
           <section>
@@ -194,7 +228,7 @@ function Form({ hostName }: { hostName: string }) {
 
         <ErrorNote>{error}</ErrorNote>
         <PrimaryButton type="submit" disabled={busy || codeOk === false || code.length < 4}>
-          {busy ? "Creating…" : "Create room"}
+          {busy ? "Creating…" : mode === "pass" ? "Create room" : `Create room for ${seats}`}
         </PrimaryButton>
         <p className="text-center text-xs text-ink/55">Free to play. Points have no cash value. Nothing to buy, ever.</p>
       </form>

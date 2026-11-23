@@ -19,7 +19,7 @@ export function RoomScreen({ code }: { code: string }) {
 function Gate({ code }: { code: string }) {
   const [ready, setReady] = useState<boolean | null>(null);
   const [why, setWhy] = useState("");
-  const [preview, setPreview] = useState<{ name: string; host: string; mode: string } | null>(null);
+  const [preview, setPreview] = useState<{ name: string; host: string; mode: string; players: number; max_players: number | null } | null>(null);
   useEffect(() => {
     supabase()
       .rpc("join_room", { p_code: code })
@@ -36,7 +36,12 @@ function Gate({ code }: { code: string }) {
     return (
       <main className="mx-auto max-w-md px-6 py-16 text-center">
         <p className="font-display text-5xl font-bold">{preview?.name ?? code}</p>
-        {preview && <p className="mt-2 text-ink/70">Hosted by {preview.host} · {modeInfo(preview.mode).name}</p>}
+        {preview && (
+          <p className="mt-2 text-ink/70">
+            Hosted by {preview.host} · {modeInfo(preview.mode).name}
+            {preview.max_players ? ` · ${preview.players} of ${preview.max_players} players` : ""}
+          </p>
+        )}
         <p className="mt-6 rounded-2xl bg-surface/70 px-4 py-4 text-lg">{why}</p>
         <Link href="/play" className="mt-8 inline-block rounded-2xl border border-ink/25 px-6 py-3 font-semibold">Go to Play</Link>
       </main>
@@ -117,6 +122,38 @@ function Lobby({ s, refresh }: { s: RoomState; refresh: () => void }) {
   const mi = modeInfo(s.mode);
   const msg = `Join my SportsAura trivia room "${s.name}". Code ${s.code}: ${link}`;
 
+  const seats = s.max_players;
+  const joined = s.players.length;
+  const full = seats != null && joined >= seats;
+  const waitingTopics = s.mode === "topics" && s.players.some((p) => !p.topic);
+  const [leaving, setLeaving] = useState(false);
+  const router = useRouter();
+
+  // AI-topic rooms: questions are written on the host's phone, so the host's phone starts the game once everyone is in.
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (s.is_host && seats != null && full && s.custom_topic && !autoStarted.current) {
+      autoStarted.current = true;
+      start();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.is_host, seats, full, s.custom_topic]);
+
+  async function resize(n: number) {
+    setError("");
+    const { error } = await supabase().rpc("set_room_size", { p_code: s.code, p_max_players: n });
+    if (error) return setError(playError(error));
+    refresh();
+  }
+
+  async function leave() {
+    setLeaving(true);
+    const { error } = await supabase().rpc("leave_room", { p_code: s.code });
+    setLeaving(false);
+    if (error) return setError(playError(error));
+    router.push("/play");
+  }
+
   async function start() {
     setError("");
     if (s.custom_topic) {
@@ -170,9 +207,23 @@ function Lobby({ s, refresh }: { s: RoomState; refresh: () => void }) {
       </section>
 
       <section>
-        <h2 className="mb-2 font-display text-2xl font-bold">
-          {s.players.length} {s.players.length === 1 ? "player" : "players"} {s.mode !== "pass" && s.players.length < 2 ? "· waiting for friends" : ""}
-        </h2>
+        {seats != null ? (
+          <div className="mb-3 flex items-end justify-between gap-3">
+            <h2 className="font-display text-2xl font-bold">
+              {joined} of {seats} joined
+            </h2>
+            <span className="text-sm text-ink/65">{full ? "Everyone's in" : `Waiting for ${seats - joined} more`}</span>
+          </div>
+        ) : (
+          <h2 className="mb-2 font-display text-2xl font-bold">
+            {joined} {joined === 1 ? "player" : "players"}
+          </h2>
+        )}
+        {seats != null && (
+          <div className="mb-3 h-2 overflow-hidden rounded-full bg-black/30" aria-hidden>
+            <div className="h-full rounded-full bg-brand transition-all duration-500" style={{ width: `${Math.min(100, (joined / seats) * 100)}%` }} />
+          </div>
+        )}
         {s.mode === "teams" ? (
           <div className="grid grid-cols-2 gap-3">
             {(["A", "B"] as const).map((t) => (
@@ -181,7 +232,9 @@ function Lobby({ s, refresh }: { s: RoomState; refresh: () => void }) {
                 {s.players.filter((p) => p.team === t).map((p) => (
                   <PlayerChip key={p.id} p={p} />
                 ))}
-                {me && me.team !== t && (
+                {seats != null &&
+                  Array.from({ length: Math.max(0, seats / 2 - s.players.filter((p) => p.team === t).length) }).map((_, i) => <EmptySeat key={i} />)}
+                {me && me.team !== t && !full && (
                   <button className="mt-2 w-full rounded-xl border border-ink/25 py-2 text-sm font-semibold" onClick={async () => { await supabase().rpc("set_room_team", { p_code: s.code, p_player: me.id, p_team: t }); refresh(); }}>
                     Join team {t}
                   </button>
@@ -192,6 +245,7 @@ function Lobby({ s, refresh }: { s: RoomState; refresh: () => void }) {
         ) : (
           <div className="flex flex-wrap gap-2">
             {s.players.map((p) => <PlayerChip key={p.id} p={p} />)}
+            {seats != null && Array.from({ length: Math.max(0, seats - joined) }).map((_, i) => <EmptySeat key={i} />)}
           </div>
         )}
       </section>
@@ -216,14 +270,70 @@ function Lobby({ s, refresh }: { s: RoomState; refresh: () => void }) {
 
       <ErrorNote>{error}</ErrorNote>
       {preparing && <p className="rounded-2xl bg-surface/70 px-4 py-4 text-center font-semibold" role="status">{preparing}</p>}
-      {s.is_host ? (
-        <PrimaryButton onClick={start} disabled={Boolean(preparing)}>
-          {preparing ? "Preparing…" : s.mode === "pass" ? "Start" : `Start game${s.players.length > 1 ? "" : " (you can start alone)"}`}
-        </PrimaryButton>
+      {seats == null ? (
+        s.is_host ? (
+          <PrimaryButton onClick={start} disabled={Boolean(preparing)}>
+            {preparing ? "Preparing…" : "Start"}
+          </PrimaryButton>
+        ) : (
+          <p className="text-center text-ink/70">Waiting for the host to start…</p>
+        )
       ) : (
-        <p className="text-center text-ink/70">Waiting for the host to start…</p>
+        <>
+          {!preparing && (
+            <div className="rounded-2xl border border-ink/15 px-4 py-4 text-center" role="status">
+              {full && waitingTopics ? (
+                <p className="text-lg font-semibold">Everyone&apos;s in. Waiting for all categories to be picked.</p>
+              ) : full ? (
+                <p className="text-lg font-semibold">Everyone&apos;s in. Starting…</p>
+              ) : (
+                <>
+                  <p className="text-lg font-semibold">
+                    The game starts by itself when {seats === 2 ? "your friend joins" : `all ${seats} are in`}.
+                  </p>
+                  <p className="mt-1 text-sm text-ink/65">Share the code or the link above.</p>
+                </>
+              )}
+            </div>
+          )}
+          {s.is_host && !full && (
+            <label className="flex items-center justify-between gap-3 rounded-2xl bg-surface/60 px-4 py-3">
+              <span className="text-[15px]">
+                <span className="block font-semibold">Someone can&apos;t make it?</span>
+                <span className="block text-ink/65">Change the number of players.</span>
+              </span>
+              <select
+                aria-label="Number of players"
+                className="rounded-xl border border-ink/25 bg-black/30 px-3 py-2 font-display text-xl font-bold"
+                value={seats}
+                onChange={(e) => resize(Number(e.target.value))}
+              >
+                {[2, 3, 4, 5, 6, 7, 8]
+                  .filter((n) => n >= Math.max(2, joined) && (s.mode !== "teams" || n % 2 === 0))
+                  .map((n) => (
+                    <option key={n} value={n}>
+                      {n} players
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+          {!s.is_host && !full && (
+            <button className="text-center text-sm text-ink/60 underline" onClick={leave} disabled={leaving}>
+              Leave this room
+            </button>
+          )}
+        </>
       )}
     </div>
+  );
+}
+
+function EmptySeat() {
+  return (
+    <span className="mb-1 inline-flex items-center rounded-full border-2 border-dashed border-ink/25 px-3 py-1 text-sm text-ink/45">
+      Open seat
+    </span>
   );
 }
 
