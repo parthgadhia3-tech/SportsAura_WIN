@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import { APP_NAME } from "@/lib/copy";
 import { StaffGate, type StaffMember } from "@/components/staff/StaffGate";
 import { LiveConsole } from "@/components/staff/LiveConsole";
+import { CouponPartnersPanel } from "@/components/staff/Coupons";
 import {
   EventConfig,
   EventCreate,
@@ -30,7 +31,7 @@ import {
   ThemesPanel,
 } from "@/components/staff/AdminPanels";
 
-type CommonKey = "packs" | "sponsors" | "trivia" | "themes" | "analytics";
+type CommonKey = "packs" | "sponsors" | "coupons" | "trivia" | "themes" | "analytics";
 type AdminKey = "staff" | "audit" | "settings";
 type Section = StepKey | CommonKey | AdminKey;
 
@@ -43,10 +44,11 @@ const STEPS: { key: StepKey; n: number; label: string; group: "series" | "event"
   { key: "event-publish", n: 6, label: "Review & publish", group: "event" },
   { key: "event-live", n: 7, label: "Live control", group: "event" },
 ];
-// Rewards, offers and venues are switched off for now (play from anywhere, points only).
+// Venues are switched off (play from anywhere). Coupons come from partner APIs (Coupon partners).
 const COMMON: { key: CommonKey; label: string }[] = [
   { key: "packs", label: "Question packs" },
   { key: "sponsors", label: "Sponsors" },
+  { key: "coupons", label: "Coupon partners" },
   { key: "themes", label: "All themes" },
   { key: "trivia", label: "Trivia rooms" },
   { key: "analytics", label: "Analytics" },
@@ -287,6 +289,7 @@ function Console({ staff }: { staff: StaffMember }) {
 
               {section === "packs" && <PacksPanel />}
               {section === "sponsors" && <SponsorsPanel />}
+              {section === "coupons" && <CouponPartnersPanel isAdmin={isAdmin} />}
               {section === "themes" && <ThemesPanel />}
               {section === "trivia" && <TriviaPanel isAdmin={isAdmin} />}
               {section === "analytics" && <AnalyticsPanel />}

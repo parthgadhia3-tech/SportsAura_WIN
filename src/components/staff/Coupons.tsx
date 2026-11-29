@@ -1,0 +1,531 @@
+"use client";
+
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { supabase } from "@/lib/supabase";
+import { friendlyError } from "@/lib/copy";
+import { ImageUpload } from "./ImageUpload";
+
+/* ---------------------------------------------------------------- types */
+type Partner = {
+  id: string;
+  name: string;
+  logo_url: string | null;
+  mode: "test" | "live";
+  endpoint_url: string | null;
+  auth_type: "none" | "bearer" | "header";
+  auth_header: string;
+  request_template: unknown;
+  response_map: Record<string, string>;
+  timeout_ms: number;
+  is_active: boolean;
+};
+type Campaign = {
+  id: string;
+  match_id: string;
+  partner_id: string;
+  title: string;
+  campaign_ref: string | null;
+  per_player_cap: number | null;
+  total_cap: number | null;
+  is_active: boolean;
+};
+type Stat = { campaign_id: string; title: string; partner: string; issued: number; pending: number; failed: number; last_error: string | null };
+type TestResult = {
+  ok: boolean;
+  status: number | null;
+  body: unknown;
+  coupon: { code: string | null; link: string | null; title: string | null; description: string | null; expires_at: string | null };
+  error: string | null;
+  sent: { url: string | null; headers: Record<string, string>; body: unknown };
+};
+
+const PLACEHOLDERS: [string, string][] = [
+  ["{{reference_id}}", "Unique id of this coupon request. Also sent as the Idempotency-Key header, so a retry never issues twice."],
+  ["{{player_ref}}", "Anonymous player id (sa_…). Same for a player across events. No name or number."],
+  ["{{campaign_ref}}", "The partner's campaign or offer id, set per event."],
+  ["{{match_title}}", "Event name, e.g. IND vs WI, 1st T20I."],
+  ["{{match_id}}", "Event id."],
+  ["{{question_id}}", "Question id."],
+  ["{{question}}", "Question text."],
+  ["{{answered_at}}", "When the player answered (ISO time)."],
+  ["{{timestamp}}", "Unix seconds when the request is sent (also signed)."],
+];
+const MAP_FIELDS: [string, string, boolean][] = [
+  ["code", "Coupon code", true],
+  ["link", "Redeem link (https)", false],
+  ["title", "Coupon title", false],
+  ["description", "Description / terms", false],
+  ["expires_at", "Expiry date", false],
+];
+
+function useStatus() {
+  const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
+  return {
+    ok: (text: string) => {
+      setMsg({ text, bad: false });
+      setTimeout(() => setMsg(null), 3000);
+    },
+    fail: (e: unknown) => setMsg({ text: typeof e === "string" ? e : friendlyError(e), bad: true }),
+    node: msg ? (
+      <p className={`rounded-lg px-4 py-2 text-sm font-medium ${msg.bad ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-900"}`} role="status">
+        {msg.text}
+      </p>
+    ) : null,
+  };
+}
+
+function Panel({ title, intro, aside, children }: { title: string; intro?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="rounded-xl border border-[#d8dedb] bg-white p-5">
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="text-lg font-bold">{title}</h2>
+        {aside}
+      </div>
+      {intro && <p className="mb-4 mt-1 text-sm text-[#5b6865]">{intro}</p>}
+      {!intro && <div className="h-3" />}
+      {children}
+    </section>
+  );
+}
+
+async function staffFetch(path: string, body: unknown) {
+  const { data } = await supabase().auth.getSession();
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+    body: JSON.stringify(body),
+  });
+  return { ok: res.ok, body: await res.json().catch(() => ({})) };
+}
+
+/** Ask the server to send queued coupons now (after settling a question). Fire and forget. */
+export function sendQueuedCoupons() {
+  staffFetch("/api/coupons/dispatch", {}).catch(() => undefined);
+}
+
+/* ================================================================ partners (Common functions) */
+export function CouponPartnersPanel({ isAdmin }: { isAdmin: boolean }) {
+  const [partners, setPartners] = useState<Partner[]>([]);
+  const [editing, setEditing] = useState<Partner | null>(null);
+  const [creating, setCreating] = useState(false);
+  const load = useCallback(async () => {
+    const { data } = await supabase().from("coupon_partners").select("*").order("created_at");
+    setPartners((data as Partner[]) ?? []);
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Panel
+        title="Coupon partners"
+        intro="Companies that issue coupons through their API, such as JioCoupons. For every right answer in an event with coupons switched on, SportsAura calls the partner's API from our server and the coupon goes straight to the player's Rewards. Partners only ever get an anonymous player id."
+        aside={isAdmin && !creating && !editing ? <button className="btn btn-dark" onClick={() => setCreating(true)}>+ Add partner</button> : null}
+      >
+        <table className="w-full text-sm">
+          <thead className="text-left text-[#5b6865]">
+            <tr><th className="py-1">Partner</th><th>Mode</th><th>Endpoint</th><th>Status</th><th /></tr>
+          </thead>
+          <tbody>
+            {partners.map((p) => (
+              <tr key={p.id} className="border-t border-[#eef1ef]">
+                <td className="py-2">
+                  <span className="flex items-center gap-2 font-semibold">
+                    {p.logo_url && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={p.logo_url} alt="" className="h-6 w-auto max-w-12 object-contain" />
+                    )}
+                    {p.name}
+                  </span>
+                </td>
+                <td>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${p.mode === "live" ? "bg-emerald-100 text-emerald-900" : "bg-amber-100 text-amber-900"}`}>
+                    {p.mode === "live" ? "Live API" : "Test mode"}
+                  </span>
+                </td>
+                <td className="max-w-64 truncate text-[#5b6865]">{p.endpoint_url ?? "–"}</td>
+                <td>{p.is_active ? "On" : "Paused"}</td>
+                <td className="text-right">
+                  {isAdmin && <button className="btn btn-line !py-1" onClick={() => { setCreating(false); setEditing(p); }}>Edit</button>}
+                </td>
+              </tr>
+            ))}
+            {partners.length === 0 && <tr><td colSpan={5} className="py-8 text-center text-[#5b6865]">No partners yet. Add one in Test mode to try the flow before the partner&apos;s API is ready.</td></tr>}
+          </tbody>
+        </table>
+        {!isAdmin && <p className="mt-3 text-xs text-[#5b6865]">Only admins can add or change partners.</p>}
+      </Panel>
+      {(creating || editing) && (
+        <PartnerEditor
+          key={editing?.id ?? "new"}
+          initial={editing}
+          onDone={() => {
+            setCreating(false);
+            setEditing(null);
+            load();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+const DEFAULT_TEMPLATE = {
+  reference_id: "{{reference_id}}",
+  user_ref: "{{player_ref}}",
+  campaign: "{{campaign_ref}}",
+  event: { match: "{{match_title}}", question_id: "{{question_id}}", answered_at: "{{answered_at}}" },
+};
+const DEFAULT_MAP = { code: "coupon_code", link: "redeem_url", title: "title", description: "description", expires_at: "expires_at" };
+
+function PartnerEditor({ initial, onDone }: { initial: Partner | null; onDone: () => void }) {
+  const [f, setF] = useState({
+    name: initial?.name ?? "",
+    logo_url: initial?.logo_url ?? null,
+    mode: initial?.mode ?? ("test" as "test" | "live"),
+    endpoint_url: initial?.endpoint_url ?? "",
+    auth_type: initial?.auth_type ?? ("bearer" as Partner["auth_type"]),
+    auth_header: initial?.auth_header ?? "x-api-key",
+    template: JSON.stringify(initial?.request_template ?? DEFAULT_TEMPLATE, null, 2),
+    map: { ...DEFAULT_MAP, ...(initial?.response_map ?? {}) } as Record<string, string>,
+    timeout_ms: initial?.timeout_ms ?? 8000,
+    is_active: initial?.is_active ?? true,
+  });
+  const [apiKey, setApiKey] = useState("");
+  const [signing, setSigning] = useState("");
+  const [secretState, setSecretState] = useState<{ has_api_key: boolean; has_signing_secret: boolean } | null>(null);
+  const [test, setTest] = useState<TestResult | null>(null);
+  const [testing, setTesting] = useState(false);
+  const s = useStatus();
+
+  useEffect(() => {
+    if (!initial) return;
+    supabase().rpc("partner_secret_status", { p_partner: initial.id }).then(({ data }) => setSecretState(((data as { has_api_key: boolean; has_signing_secret: boolean }[]) ?? [])[0] ?? null));
+  }, [initial]);
+
+  async function save(e?: React.FormEvent): Promise<string | null> {
+    e?.preventDefault();
+    let tpl: unknown;
+    try {
+      tpl = JSON.parse(f.template);
+    } catch {
+      s.fail("The request body isn't valid JSON. Check commas and quotes.");
+      return null;
+    }
+    if (f.mode === "live" && !/^https:\/\//.test(f.endpoint_url.trim())) {
+      s.fail("A live partner needs its https:// API address.");
+      return null;
+    }
+    if (!f.map.code && !f.map.link) {
+      s.fail("Map at least the coupon code or the redeem link.");
+      return null;
+    }
+    const row = {
+      name: f.name.trim(),
+      logo_url: f.logo_url,
+      mode: f.mode,
+      endpoint_url: f.endpoint_url.trim() || null,
+      auth_type: f.auth_type,
+      auth_header: f.auth_header.trim() || "x-api-key",
+      request_template: tpl,
+      response_map: Object.fromEntries(Object.entries(f.map).filter(([, v]) => v.trim()).map(([k, v]) => [k, v.trim()])),
+      timeout_ms: f.timeout_ms,
+      is_active: f.is_active,
+    };
+    const sb = supabase();
+    const { data, error } = initial ? await sb.from("coupon_partners").update(row).eq("id", initial.id).select().single() : await sb.from("coupon_partners").insert(row).select().single();
+    if (error) {
+      s.fail(error.message.includes("auth_header") ? "Header name can only use letters, numbers and dashes." : error);
+      return null;
+    }
+    const id = (data as Partner).id;
+    if (apiKey || signing) {
+      const { error: kErr } = await sb.rpc("set_partner_secrets", { p_partner: id, p_api_key: apiKey || null, p_signing_secret: signing || null });
+      if (kErr) {
+        s.fail(kErr);
+        return null;
+      }
+      setApiKey("");
+      setSigning("");
+      setSecretState((x) => ({ has_api_key: Boolean(apiKey) || Boolean(x?.has_api_key), has_signing_secret: Boolean(signing) || Boolean(x?.has_signing_secret) }));
+    }
+    s.ok("Partner saved.");
+    return id;
+  }
+
+  async function runTest() {
+    setTesting(true);
+    setTest(null);
+    const id = await save();
+    if (!id) return setTesting(false);
+    const { ok, body } = await staffFetch("/api/coupons/test", { partner_id: id });
+    setTesting(false);
+    if (!ok) return s.fail(String(body.error ?? "Test failed."));
+    setTest(body as TestResult);
+  }
+
+  async function clearKey(which: "api" | "signing") {
+    if (!initial) return;
+    await supabase().rpc("set_partner_secrets", { p_partner: initial.id, p_api_key: which === "api" ? "" : null, p_signing_secret: which === "signing" ? "" : null });
+    setSecretState((x) => (x ? { ...x, [which === "api" ? "has_api_key" : "has_signing_secret"]: false } : x));
+  }
+
+  return (
+    <div className="grid gap-5 xl:grid-cols-[1fr_420px]">
+      <Panel title={initial ? `Edit partner: ${initial.name}` : "New coupon partner"}>
+        <form onSubmit={(e) => { void save(e).then((id) => id && onDone()); }} className="flex flex-col gap-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label>Partner name<input required minLength={2} maxLength={60} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. JioCoupons" /></label>
+            <label>
+              Mode
+              <select value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value as "test" | "live" })}>
+                <option value="test">Test mode (made-up coupons, no API call)</option>
+                <option value="live">Live API (calls the partner)</option>
+              </select>
+            </label>
+          </div>
+          <ImageUpload kind="logo" label="Partner logo (shown next to the coupon)" value={f.logo_url} onChange={(u) => setF({ ...f, logo_url: u })} />
+
+          <fieldset className="flex flex-col gap-3 rounded-lg border border-[#d8dedb] p-3">
+            <legend className="px-1 text-sm font-bold">Their API</legend>
+            <label>API address (POST, https)<input type="url" value={f.endpoint_url} onChange={(e) => setF({ ...f, endpoint_url: e.target.value })} placeholder="https://api.partner.com/v1/coupons/issue" /></label>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label>
+                How to send the key
+                <select value={f.auth_type} onChange={(e) => setF({ ...f, auth_type: e.target.value as Partner["auth_type"] })}>
+                  <option value="bearer">Authorization: Bearer key</option>
+                  <option value="header">Custom header</option>
+                  <option value="none">No key</option>
+                </select>
+              </label>
+              {f.auth_type === "header" && <label>Header name<input value={f.auth_header} onChange={(e) => setF({ ...f, auth_header: e.target.value })} placeholder="x-api-key" /></label>}
+              <label>
+                Wait for reply
+                <select value={f.timeout_ms} onChange={(e) => setF({ ...f, timeout_ms: Number(e.target.value) })}>
+                  {[3000, 5000, 8000, 12000, 20000].map((t) => <option key={t} value={t}>{t / 1000} seconds</option>)}
+                </select>
+              </label>
+            </div>
+            {f.auth_type !== "none" && (
+              <label>
+                API key {secretState?.has_api_key && <span className="font-normal text-emerald-700">(saved{" "}
+                  <button type="button" className="underline" onClick={() => clearKey("api")}>remove</button>)</span>}
+                <input type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={secretState?.has_api_key ? "Leave empty to keep the saved key" : "Paste the key the partner gave you"} />
+              </label>
+            )}
+            <label>
+              Signing secret (optional) {secretState?.has_signing_secret && <span className="font-normal text-emerald-700">(saved{" "}
+                <button type="button" className="underline" onClick={() => clearKey("signing")}>remove</button>)</span>}
+              <input type="password" autoComplete="off" value={signing} onChange={(e) => setSigning(e.target.value)} placeholder="If set, every request carries X-SportsAura-Signature" />
+            </label>
+            <p className="text-xs text-[#5b6865]">Keys are stored on the server only. Nobody can read them back here, including admins.</p>
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-2 rounded-lg border border-[#d8dedb] p-3">
+            <legend className="px-1 text-sm font-bold">What we send (request body)</legend>
+            <textarea rows={9} className="font-mono text-xs" value={f.template} onChange={(e) => setF({ ...f, template: e.target.value })} spellCheck={false} />
+            <details className="text-xs text-[#3b4745]">
+              <summary className="cursor-pointer font-semibold">Placeholders you can use</summary>
+              <table className="mt-2 w-full">
+                <tbody>
+                  {PLACEHOLDERS.map(([k, v]) => (
+                    <tr key={k} className="border-t border-[#eef1ef] align-top"><td className="py-1 pr-3 font-mono">{k}</td><td className="py-1">{v}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          </fieldset>
+
+          <fieldset className="flex flex-col gap-2 rounded-lg border border-[#d8dedb] p-3">
+            <legend className="px-1 text-sm font-bold">Where the coupon is in their reply</legend>
+            <p className="text-xs text-[#5b6865]">Path in the JSON reply, for example <span className="font-mono">data.coupon.code</span> or <span className="font-mono">coupons[0].code</span>. Use Test connection to see their reply.</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {MAP_FIELDS.map(([k, label, req]) => (
+                <label key={k}>
+                  {label}
+                  {req && <span className="text-red-700"> *</span>}
+                  <input className="font-mono" value={f.map[k] ?? ""} onChange={(e) => setF({ ...f, map: { ...f.map, [k]: e.target.value } })} />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <label className="!flex items-center gap-2 !font-normal">
+            <input type="checkbox" className="!mt-0 !w-auto" checked={f.is_active} onChange={(e) => setF({ ...f, is_active: e.target.checked })} />
+            Partner is on (untick to pause every campaign that uses it)
+          </label>
+
+          <div className="flex flex-wrap gap-2">
+            <button className="btn btn-dark">Save partner</button>
+            <button type="button" className="btn btn-go" onClick={runTest} disabled={testing}>
+              {testing ? "Testing…" : "Save and test connection"}
+            </button>
+            <button type="button" className="btn btn-line ml-auto" onClick={onDone}>Close</button>
+          </div>
+          {s.node}
+        </form>
+      </Panel>
+
+      <Panel title="Test connection" intro="Sends one sample right answer to the partner and shows exactly what went out and what came back. Nothing is saved and no player gets a coupon.">
+        {!test ? (
+          <p className="text-sm text-[#5b6865]">Press &quot;Save and test connection&quot; to try it.</p>
+        ) : (
+          <div className="flex flex-col gap-3 text-sm">
+            <p className={`rounded-lg px-3 py-2 font-semibold ${test.ok ? "bg-emerald-100 text-emerald-900" : "bg-red-100 text-red-800"}`}>
+              {test.ok ? "Working: a coupon came back." : `Not working: ${test.error}`}
+              {test.status != null && <span className="font-normal"> (HTTP {test.status})</span>}
+            </p>
+            <div className="rounded-lg border border-[#eef1ef] p-3">
+              <p className="mb-1 font-bold">Coupon we read</p>
+              {MAP_FIELDS.map(([k, label]) => (
+                <p key={k} className="flex justify-between gap-3 border-t border-[#f3f5f4] py-1">
+                  <span className="text-[#5b6865]">{label}</span>
+                  <span className="break-all text-right font-mono">{(test.coupon as Record<string, string | null>)[k] ?? "–"}</span>
+                </p>
+              ))}
+            </div>
+            <details open={!test.ok}>
+              <summary className="cursor-pointer font-bold">What we sent</summary>
+              <pre className="mt-1 max-h-60 overflow-auto rounded bg-[#f3f5f4] p-2 text-xs">{JSON.stringify(test.sent, null, 2)}</pre>
+            </details>
+            <details open={!test.ok}>
+              <summary className="cursor-pointer font-bold">Their reply</summary>
+              <pre className="mt-1 max-h-72 overflow-auto rounded bg-[#f3f5f4] p-2 text-xs">{typeof test.body === "string" ? test.body : JSON.stringify(test.body, null, 2)}</pre>
+            </details>
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+/* ================================================================ campaigns (per event) */
+export function EventCoupons({ matchId }: { matchId: string }) {
+  const [partners, setPartners] = useState<Partner[]>([]);
+  const [camps, setCamps] = useState<Campaign[]>([]);
+  const [stats, setStats] = useState<Record<string, Stat>>({});
+  const [f, setF] = useState({ partner_id: "", title: "", campaign_ref: "", per_player_cap: "", total_cap: "" });
+  const s = useStatus();
+
+  const load = useCallback(async () => {
+    const sb = supabase();
+    const [{ data: p }, { data: c }, { data: st }] = await Promise.all([
+      sb.from("coupon_partners").select("*").order("name"),
+      sb.from("coupon_campaigns").select("*").eq("match_id", matchId).order("created_at"),
+      sb.rpc("coupon_stats", { p_match: matchId }),
+    ]);
+    setPartners((p as Partner[]) ?? []);
+    setCamps((c as Campaign[]) ?? []);
+    setStats(Object.fromEntries(((st as Stat[]) ?? []).map((x) => [x.campaign_id, x])));
+  }, [matchId]);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    if (!f.partner_id) return s.fail("Pick a partner.");
+    const { error } = await supabase().from("coupon_campaigns").insert({
+      match_id: matchId,
+      partner_id: f.partner_id,
+      title: f.title.trim(),
+      campaign_ref: f.campaign_ref.trim() || null,
+      per_player_cap: f.per_player_cap ? Number(f.per_player_cap) : null,
+      total_cap: f.total_cap ? Number(f.total_cap) : null,
+    });
+    if (error) return s.fail(error);
+    setF({ partner_id: "", title: "", campaign_ref: "", per_player_cap: "", total_cap: "" });
+    s.ok("Coupons switched on for this event.");
+    load();
+  }
+
+  async function toggle(c: Campaign) {
+    await supabase().from("coupon_campaigns").update({ is_active: !c.is_active }).eq("id", c.id);
+    load();
+  }
+
+  async function retry() {
+    const { data, error } = await supabase().rpc("retry_coupon_issues", { p_match: matchId });
+    if (error) return s.fail(error);
+    sendQueuedCoupons();
+    s.ok(`${data ?? 0} failed coupons queued again.`);
+    setTimeout(load, 3000);
+  }
+
+  const pName = (id: string) => partners.find((p) => p.id === id);
+  const anyFailed = Object.values(stats).some((x) => x.failed > 0);
+
+  return (
+    <Panel
+      title="Coupons for right answers"
+      intro="Every right answer in this event gets a coupon from the partner below, delivered to the player's Rewards. With two or more campaigns, players get them in turn, so each brand is shared out evenly. You can change this at any time, even during the event."
+      aside={anyFailed ? <button className="btn btn-line !py-1" onClick={retry}>Retry failed</button> : null}
+    >
+      {camps.length > 0 && (
+        <table className="mb-4 w-full text-sm">
+          <thead className="text-left text-[#5b6865]">
+            <tr><th className="py-1">Coupon</th><th>Limits</th><th>Issued</th><th>Waiting</th><th>Failed</th><th /></tr>
+          </thead>
+          <tbody>
+            {camps.map((c) => {
+              const st = stats[c.id];
+              const p = pName(c.partner_id);
+              return (
+                <tr key={c.id} className={`border-t border-[#eef1ef] align-top ${c.is_active ? "" : "opacity-60"}`}>
+                  <td className="py-2">
+                    <span className="block font-semibold">{c.title}</span>
+                    <span className="block text-xs text-[#5b6865]">
+                      {p?.name ?? "Partner"} {p?.mode === "test" ? "(test mode)" : ""}
+                      {c.campaign_ref ? ` · ${c.campaign_ref}` : ""}
+                    </span>
+                    {st?.last_error && st.failed > 0 && <span className="block text-xs text-red-700">Last error: {st.last_error}</span>}
+                  </td>
+                  <td className="text-xs text-[#3b4745]">
+                    {c.per_player_cap ? `${c.per_player_cap} per player` : "No per-player limit"}
+                    <br />
+                    {c.total_cap ? `${c.total_cap} in total` : "No total limit"}
+                  </td>
+                  <td className="tabular font-semibold">{st?.issued ?? 0}</td>
+                  <td className="tabular">{st?.pending ?? 0}</td>
+                  <td className={`tabular ${st?.failed ? "font-bold text-red-700" : ""}`}>{st?.failed ?? 0}</td>
+                  <td className="text-right">
+                    <button className="btn btn-line !py-1" onClick={() => toggle(c)}>{c.is_active ? "Pause" : "Resume"}</button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+
+      {partners.filter((p) => p.is_active).length === 0 ? (
+        <p className="rounded-lg bg-[#f3f5f4] px-4 py-3 text-sm">No coupon partner yet. An admin adds one in Common functions › Coupon partners.</p>
+      ) : (
+        <form onSubmit={add} className="grid gap-3 sm:grid-cols-2">
+          <label>
+            Partner
+            <select value={f.partner_id} onChange={(e) => setF({ ...f, partner_id: e.target.value })}>
+              <option value="">Choose</option>
+              {partners.filter((p) => p.is_active).map((p) => (
+                <option key={p.id} value={p.id}>{p.name}{p.mode === "test" ? " (test mode)" : ""}</option>
+              ))}
+            </select>
+          </label>
+          <label>Title players see<input required minLength={3} maxLength={80} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="e.g. ₹50 off your next order" /></label>
+          <label>Partner&apos;s campaign id (optional)<input maxLength={80} value={f.campaign_ref} onChange={(e) => setF({ ...f, campaign_ref: e.target.value })} placeholder="Given by the partner" /></label>
+          <div className="grid grid-cols-2 gap-3">
+            <label>Max per player<input type="number" min={1} max={100} value={f.per_player_cap} onChange={(e) => setF({ ...f, per_player_cap: e.target.value })} placeholder="No limit" /></label>
+            <label>Max in total<input type="number" min={1} max={1000000} value={f.total_cap} onChange={(e) => setF({ ...f, total_cap: e.target.value })} placeholder="No limit" /></label>
+          </div>
+          <div className="sm:col-span-2 flex items-center gap-3">
+            <button className="btn btn-dark">Switch on coupons</button>
+            {s.node}
+          </div>
+        </form>
+      )}
+    </Panel>
+  );
+}

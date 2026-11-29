@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-// Rewards are paused while the new reward logic is designed.
+// Old link: coupons now live at /rewards.
 export default function WalletPage() {
-  redirect("/me");
+  redirect("/rewards");
 }

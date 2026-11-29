@@ -1,6 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
+import type { ReactNode } from "react";
 import { PrimaryButton } from "./ui";
 
 const SPARKS = Array.from({ length: 22 }, (_, i) => {
@@ -9,7 +10,7 @@ const SPARKS = Array.from({ length: 22 }, (_, i) => {
   return { x: Math.cos(angle) * dist, y: Math.sin(angle) * dist, size: 6 + (i % 4) * 3, alt: i % 2 === 0 };
 });
 
-export function Celebration({ points, onClose }: { points: number; onClose: () => void }) {
+export function Celebration({ points, coupon, onClose }: { points: number; coupon?: ReactNode; onClose: () => void }) {
   const reduce = useReducedMotion();
 
   return (
@@ -56,17 +57,22 @@ export function Celebration({ points, onClose }: { points: number; onClose: () =
       >
         +{points}
       </motion.p>
-      <p className="mt-6 max-w-xs text-center text-[17px] text-ink/75">
-        Added to your score. Keep going to climb the leaderboard.
-      </p>
+      {coupon ? (
+        <motion.div className="mt-6 w-full max-w-sm" initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.5 }}>
+          <p className="mb-2 text-center font-display text-xl font-semibold">And a coupon for you</p>
+          {coupon}
+        </motion.div>
+      ) : (
+        <p className="mt-6 max-w-xs text-center text-[17px] text-ink/75">Added to your score. Keep going to climb the leaderboard.</p>
+      )}
 
       <motion.div
-        className="mt-10 w-full max-w-sm"
+        className="mt-8 w-full max-w-sm"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.6 }}
       >
-        <PrimaryButton onClick={onClose}>Done</PrimaryButton>
+        <PrimaryButton onClick={onClose}>{coupon ? "Saved in Rewards. Done" : "Done"}</PrimaryButton>
       </motion.div>
     </motion.div>
   );

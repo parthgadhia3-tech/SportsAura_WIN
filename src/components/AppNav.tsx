@@ -37,6 +37,17 @@ const ITEMS: Item[] = [
     ),
   },
   {
+    href: "/rewards",
+    label: "Rewards",
+    match: (p) => p.startsWith("/rewards"),
+    icon: (
+      <>
+        <path d="M4 9.5h16v3H4zM5.5 12.5V20h13v-7.5M12 9.5V20" />
+        <path d="M12 9.5c-1.5-3.5-5.5-4-5.5-1.5 0 1.5 2.5 1.5 5.5 1.5Zm0 0c1.5-3.5 5.5-4 5.5-1.5 0 1.5-2.5 1.5-5.5 1.5Z" />
+      </>
+    ),
+  },
+  {
     href: "/me",
     label: "Me",
     match: (p) => p.startsWith("/me") || p.startsWith("/g/"),
@@ -51,7 +62,7 @@ const ITEMS: Item[] = [
 
 /**
  * The one bottom bar for the player app: Home, Live (match predictions),
- * Rooms (trivia), Me. The active tab shows its label; the rest are icons only.
+ * Rooms (trivia), Rewards (coupons), Me. The active tab shows its label; the rest are icons only.
  */
 export function AppNav() {
   const path = usePathname() ?? "/";
@@ -60,7 +71,7 @@ export function AppNav() {
       aria-label="Main"
       className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md border-t border-ink/10 bg-[#071618]/85 px-3 pb-[max(.6rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur-xl"
     >
-      <ul className="grid grid-cols-4">
+      <ul className="grid grid-cols-5">
         {ITEMS.map((it) => {
           const on = it.match(path);
           return (

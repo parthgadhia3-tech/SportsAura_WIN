@@ -60,7 +60,7 @@ export const HOW_TO_PLAY = [
   },
   {
     title: "10 points for every right answer",
-    body: "Every right answer is worth 10 points. A wrong or missed answer scores 0. Nothing to buy, and points have no cash value.",
+    body: "Every right answer is worth 10 points. In some events it also wins a coupon, saved in Rewards. A wrong or missed answer scores 0. Nothing to buy.",
   },
   {
     title: "Climb the leaderboards",

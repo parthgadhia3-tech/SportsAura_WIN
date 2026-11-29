@@ -6,6 +6,7 @@ import { friendlyError } from "@/lib/copy";
 import type { Match, Series, Sponsor, Theme } from "@/lib/types";
 import { ThemeEditor, ThemePreview } from "./AdminPanels";
 import { ImageUpload } from "./ImageUpload";
+import { EventCoupons } from "./Coupons";
 
 /**
  * The pieces of the Game Master flow. The admin page arranges them as numbered
@@ -479,6 +480,7 @@ function EventForm({ d, current, match, onSaved }: { d: SetupData; current: Seri
 export function EventConfig({ d, current, ev, onGo }: { d: SetupData; current: Series; ev: Match; onGo: (k: StepKey) => void }) {
   const st = eventState(ev);
   return (
+    <div className="flex flex-col gap-5">
     <div className="grid gap-5 xl:grid-cols-[1fr_360px]">
       <Panel title="Event configuration" aside={<span className={`rounded-full px-2 py-0.5 text-xs font-bold ${st.cls}`}>{st.label}</span>}>
         {ev.published_at ? (
@@ -495,6 +497,8 @@ export function EventConfig({ d, current, ev, onGo }: { d: SetupData; current: S
         <SeriesSummary d={d} s={current} />
         <p className="mt-3 text-xs text-[#5b6865]">The theme and title sponsor are copied onto the event when you publish it.</p>
       </Panel>
+    </div>
+    <EventCoupons matchId={ev.id} />
     </div>
   );
 }

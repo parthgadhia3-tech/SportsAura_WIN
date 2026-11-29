@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { POINTS_PER_ANSWER, friendlyError } from "@/lib/copy";
+import { EventCoupons, sendQueuedCoupons } from "./Coupons";
 import { fillTemplate, type Match, type Question, type QuestionTemplate, type Sponsor } from "@/lib/types";
 
 const PRESETS: Record<string, { label: string; options: string[] }[]> = {
@@ -229,6 +230,8 @@ export function LiveConsole({ fixedMatchId }: { fixedMatchId?: string } = {}) {
   async function settle(q: Question, i: number) {
     setArmed(null);
     const ok = await run(() => supabase().rpc("resolve_question", { p_question_id: q.id, p_correct_option: i }), `Settled: ${q.options[i]}`);
+    // Right answers may have earned coupons: send them to the partner now.
+    if (ok) sendQueuedCoupons();
     // Over-by-over: settling the over puts the next question straight on phones
     if (ok && autoNext && packItems.length) {
       const stillLive = questions.some((x) => x.id !== q.id && (x.status === "live" || x.status === "locked"));
@@ -631,6 +634,7 @@ export function LiveConsole({ fixedMatchId }: { fixedMatchId?: string } = {}) {
           </ul>
         </div>
       </section>
+      {match && <EventCoupons matchId={match.id} />}
     </div>
   );
 }

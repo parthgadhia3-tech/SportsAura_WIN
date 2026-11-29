@@ -69,7 +69,8 @@ export function termsOfUse(s: LegalSettings | null): LegalSection[] {
       heading: "5. Sponsors and prizes",
       paras: [
         "Matches and questions may be presented by sponsors, whose names and logos appear in the game. Opening a sponsor's link takes you to their website, which is governed by their own terms and privacy policy.",
-        "SportsAura does not currently offer prizes or rewards. If prizes are added, they will come with their own terms, shown before they apply.",
+        "In some events a right answer also wins a coupon. Coupons are issued by the partner named on them, not by us, and follow that partner's terms, availability and expiry dates. They can't be exchanged for cash.",
+        "To issue a coupon, we send the partner only an anonymous player reference and the event details. We do not share your name or mobile number with them.",
       ],
     },
     {
@@ -147,7 +148,7 @@ export function privacyNotice(s: LegalSettings | null): LegalSection[] {
       heading: "2. What we collect",
       paras: [
         "Your mobile number (to sign you in), your display name, your age confirmation, and the dates you agreed to our terms and (if you chose it) match reminders and offers.",
-        "Your answers, points, leaderboard positions and the groups you create or join. We do not collect your location.",
+        "Your answers, points, leaderboard positions, the groups you create or join, and the coupons you win. We do not collect your location.",
         "When you open a sponsor's link, we record that it was opened (including your browser type).",
         "If you play trivia rooms: room names and codes, who is in each room, your answers, scores, reactions and any question reports, and topics you type for AI questions.",
         "Basic technical logs needed to keep the service secure.",
@@ -167,7 +168,7 @@ export function privacyNotice(s: LegalSettings | null): LegalSection[] {
       heading: "4. Who sees it",
       paras: [
         "Other players see only your display name and points on leaderboards. Members of a group you join see your display name and points in that group.",
-        "Sponsors do not receive your personal data from us. If you open a sponsor's link, that sponsor's own privacy policy applies to what you share with them.",
+        "Sponsors and coupon partners do not receive your personal data from us. Coupon partners receive only an anonymous player reference. If you open a sponsor's link, that sponsor's own privacy policy applies to what you share with them.",
         "We use service providers to run SportsAura: Supabase (database, hosted in Mumbai, India), Vercel (website hosting), Twilio (sending sign-in codes by SMS) and Anthropic (writing and checking trivia questions with AI), which may process data outside India. They act on our instructions and must protect your data.",
         "When you type a topic for an AI trivia room, only the topic text is sent to Anthropic, never your name, number or other personal data.",
         "We do not sell your personal data. We may disclose data where the law requires it.",

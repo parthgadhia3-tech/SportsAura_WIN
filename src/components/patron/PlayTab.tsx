@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { POINTS_PER_ANSWER, friendlyError } from "@/lib/copy";
 import type { Match, Question, Sponsor } from "@/lib/types";
 import { Celebration } from "./Celebration";
+import { CouponCard, useMyCoupons, type MyCoupon } from "./Coupons";
 import { ErrorNote } from "./ui";
 
 type AnswerRow = { question_id: string; selected_option: number; is_correct: boolean | null; points_awarded: number };
@@ -157,6 +158,8 @@ export function PlayTab({ match, onPointsChanged }: { match: Match; onPointsChan
 
   // Points also change when an answer turns out wrong or a question is voided.
   const resolvedCount = questions.filter((q) => q.status === "resolved" || q.status === "void").length;
+  const { coupons } = useMyCoupons(match.id, resolvedCount);
+  const couponFor = (qid: string) => coupons?.find((c) => c.question_id === qid);
   useEffect(() => {
     if (resolvedCount) onPointsChanged();
   }, [resolvedCount, onPointsChanged]);
@@ -194,7 +197,16 @@ export function PlayTab({ match, onPointsChanged }: { match: Match; onPointsChan
             <p className="mt-2 text-[17px] text-ink/70">The match has ended. Your points are final. Check where you finished in Leaderboard.</p>
           </motion.div>
         ) : card ? (
-          <QuestionCard key={card.id + card.status} q={card} now={now} mine={answers[card.id]} sending={sending === card.id} onAnswer={(i) => answer(card, i)} sponsor={cardSponsor} />
+          <QuestionCard
+            key={card.id + card.status}
+            q={card}
+            now={now}
+            mine={answers[card.id]}
+            sending={sending === card.id}
+            onAnswer={(i) => answer(card, i)}
+            sponsor={cardSponsor}
+            coupon={couponFor(card.id)}
+          />
         ) : (
           <motion.div key="waiting" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="rounded-3xl border border-ink/15 px-6 py-12 text-center">
             <span className="mx-auto mb-4 block size-3 animate-pulse rounded-full bg-brand" aria-hidden />
@@ -224,7 +236,12 @@ export function PlayTab({ match, onPointsChanged }: { match: Match; onPointsChan
                 <li key={q.id} className="flex items-center justify-between gap-4 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate font-medium">{q.prompt}</p>
-                    {q.correct_option != null && <p className="truncate text-sm text-ink/60">Answer: {q.options[q.correct_option]}</p>}
+                    {q.correct_option != null && (
+                      <p className="truncate text-sm text-ink/60">
+                        Answer: {q.options[q.correct_option]}
+                        {couponFor(q.id) ? " · coupon won" : ""}
+                      </p>
+                    )}
                   </div>
                   <span className={`tabular shrink-0 font-display text-xl font-bold ${a?.is_correct ? "text-brand" : "text-ink/50"}`}>{result}</span>
                 </li>
@@ -238,6 +255,7 @@ export function PlayTab({ match, onPointsChanged }: { match: Match; onPointsChan
         {celebrate && (
           <Celebration
             points={answers[celebrate]?.points_awarded ?? POINTS_PER_ANSWER}
+            coupon={couponFor(celebrate) ? <CouponCard c={couponFor(celebrate)!} compact /> : undefined}
             onClose={() => {
               markSeen(celebrate);
               setCelebrate(null);
@@ -256,6 +274,7 @@ function QuestionCard({
   sending,
   onAnswer,
   sponsor,
+  coupon,
 }: {
   q: Question;
   now: number;
@@ -263,6 +282,7 @@ function QuestionCard({
   sending: boolean;
   onAnswer: (i: number) => void;
   sponsor?: SponsorLite;
+  coupon?: MyCoupon;
 }) {
   const remaining = q.locks_at ? (new Date(q.locks_at).getTime() - now) / 1000 : 0;
   const open = q.status === "live" && remaining > 0;
@@ -316,6 +336,11 @@ function QuestionCard({
       </div>
 
       {status && <p className="mt-4 text-center text-[17px] font-medium text-ink/80">{status}</p>}
+      {resolved && coupon && (
+        <div className="mt-4">
+          <CouponCard c={coupon} compact />
+        </div>
+      )}
 
       {sponsor && (
         <a
