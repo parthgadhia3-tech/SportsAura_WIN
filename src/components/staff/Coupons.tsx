@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { supabase } from "@/lib/supabase";
 import { friendlyError } from "@/lib/copy";
 import { ImageUpload } from "./ImageUpload";
+import { CouponCard, type MyCoupon } from "@/components/patron/Coupons";
 
 /* ---------------------------------------------------------------- types */
 type Partner = {
@@ -22,19 +23,28 @@ type Partner = {
 type Campaign = {
   id: string;
   match_id: string;
-  partner_id: string;
+  partner_id: string | null;
+  source: "partner" | "direct";
+  brand_name: string | null;
+  brand_logo_url: string | null;
+  offer_headline: string | null;
+  offer_detail: string | null;
+  terms: string | null;
+  redeem_url: string | null;
+  code_mode: "shared" | "unique" | null;
+  shared_code: string | null;
   title: string;
   campaign_ref: string | null;
   per_player_cap: number | null;
   total_cap: number | null;
   is_active: boolean;
 };
-type Stat = { campaign_id: string; title: string; partner: string; issued: number; pending: number; failed: number; last_error: string | null };
+type Stat = { campaign_id: string; title: string; partner: string; issued: number; pending: number; failed: number; last_error: string | null; codes_left: number | null };
 type TestResult = {
   ok: boolean;
   status: number | null;
   body: unknown;
-  coupon: { code: string | null; link: string | null; title: string | null; description: string | null; expires_at: string | null };
+  coupon: Record<string, string | null>;
   error: string | null;
   sent: { url: string | null; headers: Record<string, string>; body: unknown };
 };
@@ -53,8 +63,11 @@ const PLACEHOLDERS: [string, string][] = [
 const MAP_FIELDS: [string, string, boolean][] = [
   ["code", "Coupon code", true],
   ["link", "Redeem link (https)", false],
-  ["title", "Coupon title", false],
-  ["description", "Description / terms", false],
+  ["brand_name", "Brand name", false],
+  ["brand_logo", "Brand logo URL (https)", false],
+  ["offer", "Offer headline (e.g. 20% OFF)", false],
+  ["offer_detail", "Offer detail (e.g. on your first order)", false],
+  ["terms", "Terms", false],
   ["expires_at", "Expiry date", false],
 ];
 
@@ -177,7 +190,16 @@ const DEFAULT_TEMPLATE = {
   campaign: "{{campaign_ref}}",
   event: { match: "{{match_title}}", question_id: "{{question_id}}", answered_at: "{{answered_at}}" },
 };
-const DEFAULT_MAP = { code: "coupon_code", link: "redeem_url", title: "title", description: "description", expires_at: "expires_at" };
+const DEFAULT_MAP = {
+  code: "coupon_code",
+  link: "redeem_url",
+  brand_name: "brand.name",
+  brand_logo: "brand.logo_url",
+  offer: "offer.headline",
+  offer_detail: "offer.detail",
+  terms: "terms",
+  expires_at: "expires_at",
+};
 
 function PartnerEditor({ initial, onDone }: { initial: Partner | null; onDone: () => void }) {
   const [f, setF] = useState({
@@ -376,12 +398,17 @@ function PartnerEditor({ initial, onDone }: { initial: Partner | null; onDone: (
               {test.ok ? "Working: a coupon came back." : `Not working: ${test.error}`}
               {test.status != null && <span className="font-normal"> (HTTP {test.status})</span>}
             </p>
+            {test.ok && (
+              <div className="brand-canvas rounded-xl p-4">
+                <CouponCard c={previewCoupon({ ...test.coupon }, "Partner")} />
+              </div>
+            )}
             <div className="rounded-lg border border-[#eef1ef] p-3">
               <p className="mb-1 font-bold">Coupon we read</p>
               {MAP_FIELDS.map(([k, label]) => (
                 <p key={k} className="flex justify-between gap-3 border-t border-[#f3f5f4] py-1">
                   <span className="text-[#5b6865]">{label}</span>
-                  <span className="break-all text-right font-mono">{(test.coupon as Record<string, string | null>)[k] ?? "–"}</span>
+                  <span className="break-all text-right font-mono">{test.coupon[k] ?? "–"}</span>
                 </p>
               ))}
             </div>
@@ -401,11 +428,53 @@ function PartnerEditor({ initial, onDone }: { initial: Partner | null; onDone: (
 }
 
 /* ================================================================ campaigns (per event) */
+
+/** Build a coupon for the live preview from form values. */
+function previewCoupon(v: Record<string, string | null | undefined>, fallbackBrand: string): MyCoupon {
+  return {
+    id: "preview",
+    status: "issued",
+    code: v.code || "CRUNCH20",
+    link: v.link || "https://example.com",
+    brand_name: v.brand_name || fallbackBrand,
+    brand_logo: v.brand_logo || null,
+    offer: v.offer || "20% OFF",
+    offer_detail: v.offer_detail ?? "on your first order",
+    terms: v.terms ?? "Min order ₹299. One use per account.",
+    expires_at: v.expires_at || new Date(Date.now() + 30 * 86400000).toISOString(),
+    created_at: "",
+    issued_at: "",
+    question_id: "",
+    match_title: "",
+    issued_by: v.issued_by ?? null,
+  };
+}
+
+const EMPTY_FORM = {
+  source: "partner" as "partner" | "direct",
+  partner_id: "",
+  title: "",
+  campaign_ref: "",
+  per_player_cap: "",
+  total_cap: "",
+  brand_name: "",
+  brand_logo_url: null as string | null,
+  offer_headline: "",
+  offer_detail: "",
+  terms: "",
+  redeem_url: "",
+  code_mode: "shared" as "shared" | "unique",
+  shared_code: "",
+  codes: "",
+};
+
 export function EventCoupons({ matchId }: { matchId: string }) {
   const [partners, setPartners] = useState<Partner[]>([]);
   const [camps, setCamps] = useState<Campaign[]>([]);
   const [stats, setStats] = useState<Record<string, Stat>>({});
-  const [f, setF] = useState({ partner_id: "", title: "", campaign_ref: "", per_player_cap: "", total_cap: "" });
+  const [f, setF] = useState(EMPTY_FORM);
+  const [adding, setAdding] = useState(false);
+  const [moreCodes, setMoreCodes] = useState<{ id: string; text: string } | null>(null);
   const s = useStatus();
 
   const load = useCallback(async () => {
@@ -425,25 +494,62 @@ export function EventCoupons({ matchId }: { matchId: string }) {
     return () => clearInterval(t);
   }, [load]);
 
+  const codeList = f.codes.split(/[\n,;]+/).map((x) => x.trim()).filter((x) => x.length >= 3);
+  const set = (patch: Partial<typeof EMPTY_FORM>) => setF((x) => ({ ...x, ...patch }));
+  const partner = partners.find((p) => p.id === f.partner_id);
+
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    if (!f.partner_id) return s.fail("Pick a partner.");
-    const { error } = await supabase().from("coupon_campaigns").insert({
-      match_id: matchId,
-      partner_id: f.partner_id,
-      title: f.title.trim(),
-      campaign_ref: f.campaign_ref.trim() || null,
-      per_player_cap: f.per_player_cap ? Number(f.per_player_cap) : null,
-      total_cap: f.total_cap ? Number(f.total_cap) : null,
-    });
-    if (error) return s.fail(error);
-    setF({ partner_id: "", title: "", campaign_ref: "", per_player_cap: "", total_cap: "" });
-    s.ok("Coupons switched on for this event.");
+    const direct = f.source === "direct";
+    if (!direct && !f.partner_id) return s.fail("Pick the coupons team.");
+    if (direct && (!f.brand_name.trim() || !f.offer_headline.trim())) return s.fail("Add the brand name and the offer headline.");
+    if (direct && f.code_mode === "shared" && f.shared_code.trim().length < 3) return s.fail("Add the coupon code the brand gave you.");
+    if (direct && f.code_mode === "unique" && codeList.length === 0) return s.fail("Paste the brand's codes, one per line.");
+    const sb = supabase();
+    const { data, error } = await sb
+      .from("coupon_campaigns")
+      .insert({
+        match_id: matchId,
+        source: f.source,
+        partner_id: direct ? null : f.partner_id,
+        title: (f.title.trim() || (direct ? `${f.brand_name.trim()} ${f.offer_headline.trim()}` : partner?.name ?? "Coupon")).slice(0, 80),
+        campaign_ref: direct ? null : f.campaign_ref.trim() || null,
+        per_player_cap: f.per_player_cap ? Number(f.per_player_cap) : null,
+        total_cap: f.total_cap ? Number(f.total_cap) : null,
+        brand_name: f.brand_name.trim() || null,
+        brand_logo_url: f.brand_logo_url,
+        offer_headline: f.offer_headline.trim() || null,
+        offer_detail: f.offer_detail.trim() || null,
+        terms: f.terms.trim() || null,
+        redeem_url: f.redeem_url.trim() || null,
+        code_mode: direct ? f.code_mode : null,
+        shared_code: direct && f.code_mode === "shared" ? f.shared_code.trim() : null,
+      })
+      .select()
+      .single();
+    if (error) return s.fail(error.message.includes("redeem_url") ? "The redeem link must start with https://" : error);
+    if (direct && f.code_mode === "unique") {
+      const { data: n, error: cErr } = await sb.rpc("add_coupon_codes", { p_campaign: (data as Campaign).id, p_codes: codeList });
+      if (cErr) return s.fail(cErr);
+      s.ok(`Coupons on. ${n} codes added.`);
+    } else s.ok("Coupons switched on for this event.");
+    setF(EMPTY_FORM);
+    setAdding(false);
     load();
   }
 
   async function toggle(c: Campaign) {
     await supabase().from("coupon_campaigns").update({ is_active: !c.is_active }).eq("id", c.id);
+    load();
+  }
+
+  async function addMore() {
+    if (!moreCodes) return;
+    const list = moreCodes.text.split(/[\n,;]+/).map((x) => x.trim()).filter((x) => x.length >= 3);
+    const { data, error } = await supabase().rpc("add_coupon_codes", { p_campaign: moreCodes.id, p_codes: list });
+    if (error) return s.fail(error);
+    s.ok(`${data ?? 0} codes added.`);
+    setMoreCodes(null);
     load();
   }
 
@@ -455,14 +561,51 @@ export function EventCoupons({ matchId }: { matchId: string }) {
     setTimeout(load, 3000);
   }
 
-  const pName = (id: string) => partners.find((p) => p.id === id);
   const anyFailed = Object.values(stats).some((x) => x.failed > 0);
+  const preview = previewCoupon(
+    f.source === "direct"
+      ? {
+          brand_name: f.brand_name,
+          brand_logo: f.brand_logo_url,
+          offer: f.offer_headline,
+          offer_detail: f.offer_detail || null,
+          terms: f.terms || null,
+          code: f.code_mode === "shared" ? f.shared_code : codeList[0],
+          link: f.redeem_url,
+        }
+      : {
+          brand_name: f.brand_name || "Brand from the partner",
+          brand_logo: f.brand_logo_url,
+          offer: f.offer_headline || "20% OFF",
+          offer_detail: f.offer_detail || "on your first order",
+          issued_by: partner?.name ?? null,
+        },
+    "Brand name",
+  );
+
+  const choice = (key: "partner" | "direct", title: string, body: string) => (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={f.source === key}
+      onClick={() => set({ source: key })}
+      className={`rounded-xl border-2 p-3 text-left ${f.source === key ? "border-[#17201f] bg-[#f3f5f4]" : "border-[#d8dedb]"}`}
+    >
+      <span className="block font-bold">{title}</span>
+      <span className="mt-0.5 block text-xs text-[#5b6865]">{body}</span>
+    </button>
+  );
 
   return (
     <Panel
       title="Coupons for right answers"
-      intro="Every right answer in this event gets a coupon from the partner below, delivered to the player's Rewards. With two or more campaigns, players get them in turn, so each brand is shared out evenly. You can change this at any time, even during the event."
-      aside={anyFailed ? <button className="btn btn-line !py-1" onClick={retry}>Retry failed</button> : null}
+      intro="Every right answer in this event wins a coupon, shown on the player's result and saved in Rewards. Add more than one to rotate brands. Changes apply straight away, even during the event."
+      aside={
+        <span className="flex gap-2">
+          {anyFailed && <button className="btn btn-line !py-1" onClick={retry}>Retry failed</button>}
+          {!adding && <button className="btn btn-dark !py-1" onClick={() => setAdding(true)}>+ Add coupons</button>}
+        </span>
+      }
     >
       {camps.length > 0 && (
         <table className="mb-4 w-full text-sm">
@@ -472,16 +615,36 @@ export function EventCoupons({ matchId }: { matchId: string }) {
           <tbody>
             {camps.map((c) => {
               const st = stats[c.id];
-              const p = pName(c.partner_id);
+              const p = partners.find((x) => x.id === c.partner_id);
               return (
                 <tr key={c.id} className={`border-t border-[#eef1ef] align-top ${c.is_active ? "" : "opacity-60"}`}>
                   <td className="py-2">
-                    <span className="block font-semibold">{c.title}</span>
-                    <span className="block text-xs text-[#5b6865]">
-                      {p?.name ?? "Partner"} {p?.mode === "test" ? "(test mode)" : ""}
-                      {c.campaign_ref ? ` · ${c.campaign_ref}` : ""}
+                    <span className="flex items-center gap-2">
+                      {c.brand_logo_url && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={c.brand_logo_url} alt="" className="size-7 rounded border border-[#eef1ef] bg-white object-contain" />
+                      )}
+                      <span>
+                        <span className="block font-semibold">
+                          {c.source === "direct" ? `${c.brand_name}: ${c.offer_headline}` : c.title}
+                        </span>
+                        <span className="block text-xs text-[#5b6865]">
+                          {c.source === "direct"
+                            ? `Direct from brand · ${c.code_mode === "shared" ? `code ${c.shared_code}` : `${st?.codes_left ?? 0} codes left`}`
+                            : `Coupons team: ${p?.name ?? "partner"}${p?.mode === "test" ? " (test mode)" : ""}${c.campaign_ref ? ` · ${c.campaign_ref}` : ""}`}
+                        </span>
+                      </span>
                     </span>
                     {st?.last_error && st.failed > 0 && <span className="block text-xs text-red-700">Last error: {st.last_error}</span>}
+                    {moreCodes?.id === c.id && (
+                      <span className="mt-2 flex flex-col gap-2">
+                        <textarea rows={4} className="font-mono text-xs" placeholder="One code per line" value={moreCodes.text} onChange={(e) => setMoreCodes({ id: c.id, text: e.target.value })} />
+                        <span className="flex gap-2">
+                          <button className="btn btn-dark !py-1" onClick={addMore}>Add codes</button>
+                          <button className="btn btn-line !py-1" onClick={() => setMoreCodes(null)}>Cancel</button>
+                        </span>
+                      </span>
+                    )}
                   </td>
                   <td className="text-xs text-[#3b4745]">
                     {c.per_player_cap ? `${c.per_player_cap} per player` : "No per-player limit"}
@@ -491,8 +654,11 @@ export function EventCoupons({ matchId }: { matchId: string }) {
                   <td className="tabular font-semibold">{st?.issued ?? 0}</td>
                   <td className="tabular">{st?.pending ?? 0}</td>
                   <td className={`tabular ${st?.failed ? "font-bold text-red-700" : ""}`}>{st?.failed ?? 0}</td>
-                  <td className="text-right">
+                  <td className="space-y-1 text-right">
                     <button className="btn btn-line !py-1" onClick={() => toggle(c)}>{c.is_active ? "Pause" : "Resume"}</button>
+                    {c.code_mode === "unique" && moreCodes?.id !== c.id && (
+                      <button className="btn btn-line !py-1" onClick={() => setMoreCodes({ id: c.id, text: "" })}>Add codes</button>
+                    )}
                   </td>
                 </tr>
               );
@@ -500,32 +666,99 @@ export function EventCoupons({ matchId }: { matchId: string }) {
           </tbody>
         </table>
       )}
+      {camps.length === 0 && !adding && <p className="mb-2 text-sm text-[#5b6865]">Coupons are off for this event. Players get points only.</p>}
 
-      {partners.filter((p) => p.is_active).length === 0 ? (
-        <p className="rounded-lg bg-[#f3f5f4] px-4 py-3 text-sm">No coupon partner yet. An admin adds one in Common functions › Coupon partners.</p>
-      ) : (
-        <form onSubmit={add} className="grid gap-3 sm:grid-cols-2">
-          <label>
-            Partner
-            <select value={f.partner_id} onChange={(e) => setF({ ...f, partner_id: e.target.value })}>
-              <option value="">Choose</option>
-              {partners.filter((p) => p.is_active).map((p) => (
-                <option key={p.id} value={p.id}>{p.name}{p.mode === "test" ? " (test mode)" : ""}</option>
-              ))}
-            </select>
-          </label>
-          <label>Title players see<input required minLength={3} maxLength={80} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="e.g. ₹50 off your next order" /></label>
-          <label>Partner&apos;s campaign id (optional)<input maxLength={80} value={f.campaign_ref} onChange={(e) => setF({ ...f, campaign_ref: e.target.value })} placeholder="Given by the partner" /></label>
-          <div className="grid grid-cols-2 gap-3">
-            <label>Max per player<input type="number" min={1} max={100} value={f.per_player_cap} onChange={(e) => setF({ ...f, per_player_cap: e.target.value })} placeholder="No limit" /></label>
-            <label>Max in total<input type="number" min={1} max={1000000} value={f.total_cap} onChange={(e) => setF({ ...f, total_cap: e.target.value })} placeholder="No limit" /></label>
+      {adding && (
+        <div className="grid gap-5 border-t border-[#eef1ef] pt-4 xl:grid-cols-[1fr_340px]">
+          <form onSubmit={add} className="flex flex-col gap-4">
+            <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Where coupons come from">
+              {choice("partner", "Coupons team (default)", "A partner like JioCoupons issues each coupon through its API and sends the brand's logo and offer with it.")}
+              {choice("direct", "Direct from a brand", "You enter the brand, its logo and offer, and the code or codes the brand gave you. Issued instantly.")}
+            </div>
+
+            {f.source === "partner" ? (
+              <>
+                {partners.filter((p) => p.is_active).length === 0 ? (
+                  <p className="rounded-lg bg-[#f3f5f4] px-4 py-3 text-sm">No coupons team set up yet. An admin adds one in Common functions › Coupon partners.</p>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label>
+                      Coupons team
+                      <select value={f.partner_id} onChange={(e) => set({ partner_id: e.target.value })}>
+                        <option value="">Choose</option>
+                        {partners.filter((p) => p.is_active).map((p) => (
+                          <option key={p.id} value={p.id}>{p.name}{p.mode === "test" ? " (test mode)" : ""}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>Their campaign or offer id (optional)<input maxLength={80} value={f.campaign_ref} onChange={(e) => set({ campaign_ref: e.target.value })} placeholder="Given by the coupons team" /></label>
+                  </div>
+                )}
+                <details className="rounded-lg border border-[#d8dedb] p-3 text-sm">
+                  <summary className="cursor-pointer font-semibold">If the team doesn&apos;t send the brand or offer, show this instead (optional)</summary>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <label>Brand name<input maxLength={60} value={f.brand_name} onChange={(e) => set({ brand_name: e.target.value })} /></label>
+                    <label>Offer headline<input maxLength={40} value={f.offer_headline} onChange={(e) => set({ offer_headline: e.target.value })} placeholder="20% OFF" /></label>
+                    <label className="sm:col-span-2">Offer detail<input maxLength={80} value={f.offer_detail} onChange={(e) => set({ offer_detail: e.target.value })} placeholder="on your first order" /></label>
+                    <div className="sm:col-span-2"><ImageUpload kind="logo" label="Brand logo" value={f.brand_logo_url} onChange={(u) => set({ brand_logo_url: u })} /></div>
+                  </div>
+                </details>
+              </>
+            ) : (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label>Brand name<span className="text-red-700"> *</span><input maxLength={60} value={f.brand_name} onChange={(e) => set({ brand_name: e.target.value })} placeholder="e.g. Crunch Box" /></label>
+                  <label>Offer headline<span className="text-red-700"> *</span><input maxLength={40} value={f.offer_headline} onChange={(e) => set({ offer_headline: e.target.value })} placeholder="20% OFF" /></label>
+                  <label className="sm:col-span-2">Offer detail<input maxLength={80} value={f.offer_detail} onChange={(e) => set({ offer_detail: e.target.value })} placeholder="on your first order" /></label>
+                </div>
+                <ImageUpload kind="logo" label="Brand logo (square works best)" value={f.brand_logo_url} onChange={(u) => set({ brand_logo_url: u })} />
+                <label>Terms<textarea rows={2} maxLength={400} value={f.terms} onChange={(e) => set({ terms: e.target.value })} placeholder="Min order ₹299. One use per account. Valid till 31 Dec." /></label>
+                <label>Where to use it (https link, optional)<input type="url" value={f.redeem_url} onChange={(e) => set({ redeem_url: e.target.value })} placeholder="https://brand.com/offer" /></label>
+                <fieldset className="flex flex-col gap-2 rounded-lg border border-[#d8dedb] p-3">
+                  <legend className="px-1 text-sm font-bold">Codes</legend>
+                  <label className="!flex items-center gap-2 !font-normal">
+                    <input type="radio" className="!mt-0 !w-auto" checked={f.code_mode === "shared"} onChange={() => set({ code_mode: "shared" })} />
+                    One code for everyone
+                  </label>
+                  {f.code_mode === "shared" && <input maxLength={40} value={f.shared_code} onChange={(e) => set({ shared_code: e.target.value.toUpperCase() })} placeholder="CRUNCH20" className="font-mono" />}
+                  <label className="!flex items-center gap-2 !font-normal">
+                    <input type="radio" className="!mt-0 !w-auto" checked={f.code_mode === "unique"} onChange={() => set({ code_mode: "unique" })} />
+                    A different code for each player (paste the brand&apos;s list)
+                  </label>
+                  {f.code_mode === "unique" && (
+                    <>
+                      <textarea rows={5} className="font-mono text-xs" value={f.codes} onChange={(e) => set({ codes: e.target.value })} placeholder={"CB-7Q2K9\nCB-X81MD\nCB-4HT2P"} />
+                      <span className="text-xs text-[#5b6865]">{codeList.length} codes. When they run out, coupons from this brand stop (or the next brand takes over).</span>
+                    </>
+                  )}
+                </fieldset>
+              </>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label>Campaign name (staff only)<input maxLength={80} value={f.title} onChange={(e) => set({ title: e.target.value })} placeholder="Optional" /></label>
+              <label>Max per player<input type="number" min={1} max={100} value={f.per_player_cap} onChange={(e) => set({ per_player_cap: e.target.value })} placeholder="No limit" /></label>
+              <label>Max in total<input type="number" min={1} max={1000000} value={f.total_cap} onChange={(e) => set({ total_cap: e.target.value })} placeholder="No limit" /></label>
+            </div>
+            <div className="flex items-center gap-2">
+              <button className="btn btn-dark">Switch on coupons</button>
+              <button type="button" className="btn btn-line" onClick={() => { setAdding(false); setF(EMPTY_FORM); }}>Cancel</button>
+              {s.node}
+            </div>
+          </form>
+
+          <div>
+            <p className="mb-2 text-sm font-semibold text-[#3b4745]">What players see</p>
+            <div className="brand-canvas rounded-2xl p-4">
+              <CouponCard c={preview} />
+            </div>
+            <p className="mt-2 text-xs text-[#5b6865]">
+              {f.source === "partner" ? "With a coupons team, the brand, logo, offer and code come from their reply for each coupon." : "Shown exactly like this to every player who wins it."}
+            </p>
           </div>
-          <div className="sm:col-span-2 flex items-center gap-3">
-            <button className="btn btn-dark">Switch on coupons</button>
-            {s.node}
-          </div>
-        </form>
+        </div>
       )}
+      {!adding && s.node}
     </Panel>
   );
 }

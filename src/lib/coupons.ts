@@ -39,11 +39,23 @@ export type IssueVars = {
   answered_at: string;
   timestamp: string;
 };
+export type Coupon = {
+  code: string | null;
+  link: string | null;
+  title: string | null;
+  description: string | null;
+  expires_at: string | null;
+  brand_name: string | null;
+  brand_logo: string | null;
+  offer: string | null;
+  offer_detail: string | null;
+  terms: string | null;
+};
 export type CallResult = {
   ok: boolean;
   status: number | null;
   body: unknown;
-  coupon: { code: string | null; link: string | null; title: string | null; description: string | null; expires_at: string | null };
+  coupon: Coupon;
   error: string | null;
   sent: { url: string | null; headers: Record<string, string>; body: unknown };
 };
@@ -93,16 +105,35 @@ function toIso(v: string | null): string | null {
 /** Call a partner once with the given values. Used by the queue and by "Test connection". */
 export async function callPartner(p: Partner, s: Secrets | null, vars: IssueVars): Promise<CallResult> {
   const body = fillTemplate(p.request_template, vars as unknown as Record<string, string>);
-  const empty = { code: null, link: null, title: null, description: null, expires_at: null };
+  const empty: Coupon = {
+    code: null, link: null, title: null, description: null, expires_at: null,
+    brand_name: null, brand_logo: null, offer: null, offer_detail: null, terms: null,
+  };
 
   // Test mode: no network call, a made-up coupon, so the whole flow can be tried before the partner is ready.
   if (p.mode === "test") {
     const code = "TEST-" + randomBytes(3).toString("hex").toUpperCase();
+    const reply = {
+      coupon_code: code,
+      redeem_url: null,
+      expires_at: new Date(Date.now() + 30 * 86400000).toISOString(),
+      brand: { name: "Crunch Box (test brand)", logo_url: null },
+      offer: { headline: "20% OFF", detail: "on your first order" },
+      terms: "Test mode: not a real coupon.",
+    };
     return {
       ok: true,
       status: 200,
-      body: { coupon_code: code, title: `${p.name} test coupon`, description: "Test mode: not a real coupon." },
-      coupon: { code, link: null, title: `${p.name} test coupon`, description: "Test mode: not a real coupon.", expires_at: null },
+      body: reply,
+      coupon: {
+        ...empty,
+        code,
+        expires_at: reply.expires_at,
+        brand_name: reply.brand.name,
+        offer: reply.offer.headline,
+        offer_detail: reply.offer.detail,
+        terms: reply.terms,
+      },
       error: null,
       sent: { url: null, headers: {}, body },
     };
@@ -144,12 +175,18 @@ export async function callPartner(p: Partner, s: Secrets | null, vars: IssueVars
       /* keep the text */
     }
     const m = p.response_map ?? {};
-    const coupon = {
+    const httpsOnly = (v: string | null) => (v && /^https:\/\/[^\s"'()<>]+$/.test(v) ? v : null);
+    const coupon: Coupon = {
       code: pick(json, m.code),
-      link: pick(json, m.link),
+      link: httpsOnly(pick(json, m.link)),
       title: pick(json, m.title),
       description: pick(json, m.description),
       expires_at: toIso(pick(json, m.expires_at)),
+      brand_name: pick(json, m.brand_name),
+      brand_logo: httpsOnly(pick(json, m.brand_logo)),
+      offer: pick(json, m.offer),
+      offer_detail: pick(json, m.offer_detail),
+      terms: pick(json, m.terms),
     };
     if (!res.ok) return { ok: false, status: res.status, body: json, coupon, error: `Partner replied ${res.status}.`, sent };
     if (!coupon.code && !coupon.link)
@@ -223,6 +260,11 @@ export async function dispatchCoupons(db: Db, opts: { limit?: number; userId?: s
         p_expires_at: res.coupon.expires_at,
         p_response: typeof res.body === "object" ? res.body : { text: res.body },
         p_error: res.error,
+        p_brand_name: res.coupon.brand_name,
+        p_brand_logo: res.coupon.brand_logo,
+        p_offer: res.coupon.offer,
+        p_offer_detail: res.coupon.offer_detail,
+        p_terms: res.coupon.terms,
       });
     }),
   );
