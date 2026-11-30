@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { POINTS_PER_ANSWER, friendlyError } from "@/lib/copy";
 import type { Match, Question, Sponsor } from "@/lib/types";
 import { Celebration } from "./Celebration";
+import { RoughDay } from "./RoughDay";
 import { CouponCard, useMyCoupons, type MyCoupon } from "./Coupons";
 import { ErrorNote } from "./ui";
 
@@ -250,6 +251,8 @@ export function PlayTab({ match, onPointsChanged }: { match: Match; onPointsChan
           </ul>
         </section>
       )}
+
+      <RoughDay sport={match.sport} className="mt-2" />
 
       <AnimatePresence>
         {celebrate && (

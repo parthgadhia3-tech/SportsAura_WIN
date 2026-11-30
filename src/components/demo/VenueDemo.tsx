@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { CouponCard, type MyCoupon } from "@/components/patron/Coupons";
 import { PrimaryButton, GhostButton, inputClass } from "@/components/patron/ui";
+import { RoughDay } from "@/components/patron/RoughDay";
 
 /* ------------------------------------------------------------------ *
  * Venue demo. Everything here is sample data held in the browser:
@@ -258,6 +259,7 @@ export function VenueDemo() {
                 {qi + 1 < QUESTIONS.length ? "Next question" : "See the leaderboard"}
               </PrimaryButton>
             )}
+            <RoughDay sport="cricket" className="mt-6" />
           </section>
         )}
 
