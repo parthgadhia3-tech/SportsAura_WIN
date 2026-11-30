@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { CouponCard, type MyCoupon } from "@/components/patron/Coupons";
 import { PrimaryButton, GhostButton, inputClass } from "@/components/patron/ui";
@@ -8,34 +8,50 @@ import { PrimaryButton, GhostButton, inputClass } from "@/components/patron/ui";
 /* ------------------------------------------------------------------ *
  * Venue demo. Everything here is sample data held in the browser:
  * no login, no database, nothing saved.
+ * Features marked <Soon/> are planned and shown for the pitch only.
  * ------------------------------------------------------------------ */
 
-type Venue = { name: string; short: string; offer: string; offerDetail: string };
+type Venue = { name: string; short: string; offer: string; offerDetail: string; flash: string; flashDetail: string };
 
 const VENUES: Record<string, Venue> = {
-  "tap-andheri": { name: "TAP Andheri", short: "TAP", offer: "FREE FRIES", offerDetail: "with your next pitcher" },
+  "tap-andheri": {
+    name: "TAP Andheri", short: "TAP", offer: "FREE FRIES", offerDetail: "with your next pitcher",
+    flash: "HAPPY-HOUR PITCHERS", flashDetail: "for the next 10 minutes",
+  },
+  "social-goregaon": {
+    name: "Goregaon Social", short: "Social", offer: "FREE NACHOS", offerDetail: "with your next round",
+    flash: "2 + 1 ON BEERS", flashDetail: "for the next 10 minutes",
+  },
 };
-const DEFAULT_VENUE: Venue = { name: "Your venue", short: "Your venue", offer: "FREE STARTER", offerDetail: "with your next round" };
+const DEFAULT_VENUE: Venue = {
+  name: "Your venue", short: "your venue", offer: "FREE STARTER", offerDetail: "with your next round",
+  flash: "HAPPY-HOUR PRICES", flashDetail: "for the next 10 minutes",
+};
 
-type Q = { prompt: string; context: string; options: string[]; correct: number };
+type Q = { prompt: string; context: string; options: string[]; correct: number; moment?: string };
 const QUESTIONS: Q[] = [
   { context: "Over 14 · MI 128/3", prompt: "Will the next over go for 10 or more runs?", options: ["Yes, 10 or more", "No, under 10"], correct: 0 },
-  { context: "Over 16 · MI 151/4", prompt: "Will a wicket fall in the next 2 overs?", options: ["Yes", "No"], correct: 1 },
+  { context: "Over 16 · MI 151/4", prompt: "Will a wicket fall in the next 2 overs?", options: ["Yes", "No"], correct: 0, moment: "WICKET!" },
   { context: "Over 18.3 · MI 176/5", prompt: "How will the next ball end?", options: ["Dot ball", "1 to 3 runs", "Boundary", "Wicket"], correct: 1 },
 ];
 const POINTS = 10;
 const ANSWER_SECONDS = 15;
 
-const CROWD = [
-  { name: "Rohan", pts: 30 },
-  { name: "Aisha", pts: 20 },
-  { name: "Kabir", pts: 20 },
-  { name: "Meera", pts: 10 },
-  { name: "Dev", pts: 10 },
-  { name: "Sana", pts: 0 },
+const TONIGHT = [
+  { name: "Rohan", pts: 30 }, { name: "Aisha", pts: 20 }, { name: "Kabir", pts: 20 },
+  { name: "Meera", pts: 10 }, { name: "Dev", pts: 10 }, { name: "Sana", pts: 0 },
+];
+const SEASON = [
+  { name: "Aisha", pts: 210 }, { name: "Rohan", pts: 190 }, { name: "Kabir", pts: 160 },
+  { name: "Meera", pts: 120 }, { name: "Dev", pts: 90 },
+];
+const HALL = [
+  { name: "Aisha", match: "MI vs RCB", pts: 70 },
+  { name: "Rohan", match: "CSK vs KKR", pts: 60 },
+  { name: "Kabir", match: "MI vs GT", pts: 60 },
 ];
 
-type Stage = "intro" | "name" | "play" | "board" | "venue";
+type Stage = "intro" | "name" | "play" | "board" | "champion" | "venue";
 
 function makeCoupon(id: string, brand: string, offer: string, detail: string, code: string, terms: string): MyCoupon {
   return {
@@ -44,9 +60,14 @@ function makeCoupon(id: string, brand: string, offer: string, detail: string, co
   };
 }
 
+function Soon() {
+  return <span className="ml-2 inline-block rounded-full bg-[#7fe0c8]/15 px-2 py-0.5 align-middle text-[11px] font-bold uppercase tracking-wider text-[#7fe0c8]">Coming soon</span>;
+}
+
 export function VenueDemo() {
   const params = useSearchParams();
   const venue = VENUES[(params.get("v") ?? "").toLowerCase()] ?? DEFAULT_VENUE;
+  const tag = venue.short.replace(/\s+/g, "").toUpperCase().slice(0, 6);
 
   const [stage, setStage] = useState<Stage>("intro");
   const [nick, setNick] = useState("");
@@ -56,32 +77,33 @@ export function VenueDemo() {
   const [score, setScore] = useState(0);
   const [wins, setWins] = useState(0);
   const [left, setLeft] = useState(ANSWER_SECONDS);
+  const [boardTab, setBoardTab] = useState<"tonight" | "season">("tonight");
 
   const coupons = useMemo(
     () => [
-      makeCoupon("v", venue.name, venue.offer, venue.offerDetail, `${venue.short.replace(/\s+/g, "").toUpperCase().slice(0, 6)}-DEMO`,
-        "Example of the venue's own offer. Show this at the bar."),
+      makeCoupon("v", venue.name, venue.offer, venue.offerDetail, `${tag}-DEMO`, "Example of the venue's own offer. Show this at the bar."),
       makeCoupon("b", "Crunch Box (example brand)", "20% OFF", "on your first order", "CRUNCH20",
         "Example of a partner brand coupon. Brands and offers in the final product will differ."),
     ],
-    [venue],
+    [venue, tag],
+  );
+  const flashCoupon = useMemo(
+    () => makeCoupon("f", `${venue.name} · flash offer`, venue.flash, venue.flashDetail, `${tag}-FLASH`, "Example of a moment offer the venue switches on at a big moment."),
+    [venue, tag],
   );
   const earned = coupons.slice(0, Math.min(wins, 2));
-
   const q = QUESTIONS[qi];
 
-  // Answer timer
   useEffect(() => {
-    if (stage !== "play" || revealed) return;
+    if (stage !== "play" || revealed || picked !== null) return;
     if (left <= 0) {
       const t = setTimeout(() => setRevealed(true), 0);
       return () => clearTimeout(t);
     }
     const t = setTimeout(() => setLeft((s) => s - 1), 1000);
     return () => clearTimeout(t);
-  }, [stage, left, revealed]);
+  }, [stage, left, revealed, picked]);
 
-  // After an answer, the "over" plays out, then the result shows.
   useEffect(() => {
     if (picked === null || revealed) return;
     const t = setTimeout(() => {
@@ -96,36 +118,40 @@ export function VenueDemo() {
 
   function next() {
     if (qi + 1 < QUESTIONS.length) {
-      setQi(qi + 1);
-      setPicked(null);
-      setRevealed(false);
-      setLeft(ANSWER_SECONDS);
+      setQi(qi + 1); setPicked(null); setRevealed(false); setLeft(ANSWER_SECONDS);
     } else {
       setStage("board");
     }
   }
-
   function restart() {
-    setQi(0); setPicked(null); setRevealed(false); setScore(0); setWins(0); setLeft(ANSWER_SECONDS); setStage("intro");
+    setQi(0); setPicked(null); setRevealed(false); setScore(0); setWins(0); setLeft(ANSWER_SECONDS); setBoardTab("tonight"); setStage("intro");
   }
 
   const me = nick.trim() || "You";
-  const board = [...CROWD, { name: me, pts: score, me: true }].sort((a, b) => b.pts - a.pts || (("me" in a) ? -1 : 1));
+  const rank = (list: { name: string; pts: number }[], mine: number) =>
+    [...list, { name: me, pts: mine, me: true }].sort((a, b) => b.pts - a.pts || ("me" in a ? -1 : 1));
+  const tonight = rank(TONIGHT, score);
+  const season = rank(SEASON, 140 + score);
+  const champ = tonight[0];
+  const iWon = "me" in champ;
+
   const justWon = revealed && picked === q?.correct;
   const newCoupon = justWon && wins <= 2 ? coupons[wins - 1] : null;
 
   return (
     <main className="brand-canvas min-h-dvh px-5 pb-16 pt-[max(1.25rem,env(safe-area-inset-top))]">
       <div className="mx-auto w-full max-w-md">
-        <DemoBanner />
+        <p className="rounded-xl bg-[#7fe0c8]/12 px-3 py-2 text-center text-[13px] leading-snug text-[#7fe0c8]">
+          Demo · sample match, players and offers. Brands, offers and design may change in the final product.
+        </p>
 
         <header className="mt-4 flex items-center justify-between">
           <p className="font-display text-2xl font-bold text-brand">SportsAura</p>
           <span className="rounded-full border border-[#7fe0c8]/60 px-3 py-1 text-sm font-semibold text-[#7fe0c8]">{venue.name}</span>
         </header>
 
-        {stage !== "intro" && stage !== "venue" && (
-          <Steps at={stage === "name" ? 0 : stage === "play" ? 1 : 2} />
+        {["name", "play", "board", "champion"].includes(stage) && (
+          <Steps at={stage === "name" ? 0 : stage === "play" ? 1 : stage === "board" ? 2 : 3} />
         )}
 
         {stage === "intro" && (
@@ -134,10 +160,16 @@ export function VenueDemo() {
               Match night at {venue.name},<br /><span className="text-brand">as a live game.</span>
             </h1>
             <p className="mt-4 text-lg text-ink/75">
-              This is what your guests see when they scan the QR on their table. It takes about 2 minutes.
+              This is what your guests see when they scan the QR on their table. It takes about 3 minutes.
             </p>
             <ol className="mt-6 space-y-3 text-[17px]">
-              {["Pick a nickname, no sign-up", "Answer 3 live questions from a sample match", `See the ${venue.short} leaderboard and coupons`, `Then see what ${venue.short} gets`].map((t, i) => (
+              {[
+                "Pick a nickname, no sign-up",
+                "Answer 3 live questions, with a flash offer at the big moment",
+                "Tonight's and the season leaderboard, plus coupons",
+                "The champion card your winners share",
+                `Then: big-screen mode, Hall of Fame and what ${venue.short} gets`,
+              ].map((t, i) => (
                 <li key={t} className="flex items-center gap-3 rounded-xl bg-surface/70 p-3">
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand font-display font-bold text-on-brand">{i + 1}</span>
                   {t}
@@ -164,7 +196,7 @@ export function VenueDemo() {
           <section className="mt-5">
             <div className="flex items-center justify-between text-sm font-semibold">
               <span className="flex items-center gap-2"><span className="size-2.5 animate-pulse rounded-full bg-red-500" />LIVE · MI vs CSK</span>
-              <span className="text-brand tabular">{score} pts</span>
+              <span className="tabular text-brand">{score} pts</span>
             </div>
 
             <div className="mt-3 rounded-2xl border border-[#1f5257] bg-surface p-5">
@@ -206,6 +238,14 @@ export function VenueDemo() {
               )}
             </div>
 
+            {revealed && q.moment && (
+              <div className="mt-5 rounded-2xl border-2 border-brand bg-brand/10 p-4">
+                <p className="font-display text-2xl font-extrabold text-brand">{q.moment} Flash offer at {venue.name}<Soon /></p>
+                <p className="mb-3 mt-1 text-[15px] text-ink/75">Everyone playing gets this, right or wrong. The venue switches it on at the big moments.</p>
+                <CouponCard c={flashCoupon} compact />
+              </div>
+            )}
+
             {newCoupon && (
               <div className="mt-5">
                 <p className="mb-2 font-semibold text-brand">And a coupon for you</p>
@@ -223,16 +263,21 @@ export function VenueDemo() {
 
         {stage === "board" && (
           <section className="mt-5">
-            <h2 className="font-display text-3xl font-bold">{venue.name} · tonight</h2>
-            <p className="mt-1 text-ink/65">Only guests at {venue.short} are on this board. It can also go up on your big screen.</p>
-            <ol className="mt-4 overflow-hidden rounded-2xl border border-[#1f5257] bg-surface">
-              {board.map((p, i) => (
-                <li key={p.name + i} className={`flex items-center justify-between px-4 py-3 ${"me" in p ? "bg-brand/15 font-bold text-brand" : ""} ${i ? "border-t border-[#1f5257]" : ""}`}>
-                  <span>{i + 1}. {p.name}{"me" in p ? " (you)" : ""}</span>
-                  <span className="tabular">{p.pts}</span>
-                </li>
+            <h2 className="font-display text-3xl font-bold">{venue.name} leaderboard</h2>
+            <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-black/25 p-1" role="tablist">
+              {(["tonight", "season"] as const).map((t) => (
+                <button key={t} role="tab" aria-selected={boardTab === t} onClick={() => setBoardTab(t)}
+                  className={`rounded-lg py-2.5 font-semibold ${boardTab === t ? "bg-brand text-on-brand" : "text-ink/70"}`}>
+                  {t === "tonight" ? "Tonight" : "Season"}
+                </button>
               ))}
-            </ol>
+            </div>
+            <p className="mt-3 text-[15px] text-ink/65">
+              {boardTab === "tonight"
+                ? `Only guests at ${venue.short} are on this board.`
+                : <>Points from every match played at {venue.short} this series. The season champion is crowned at the final.<Soon /></>}
+            </p>
+            <Board rows={boardTab === "tonight" ? tonight : season} />
 
             <h3 className="mt-8 font-display text-2xl font-bold">Your coupons</h3>
             {earned.length ? (
@@ -244,29 +289,39 @@ export function VenueDemo() {
               </>
             )}
 
-            <PrimaryButton className="mt-8" onClick={() => setStage("venue")}>Now see what {venue.short} gets</PrimaryButton>
-            <GhostButton className="mt-3" onClick={restart}>Play again</GhostButton>
+            <PrimaryButton className="mt-8" onClick={() => setStage("champion")}>See tonight&apos;s champion</PrimaryButton>
           </section>
         )}
 
-        {stage === "venue" && <VenueView venue={venue} coupon={coupons[0]} onRestart={restart} />}
+        {stage === "champion" && (
+          <section className="mt-6">
+            <h2 className="font-display text-3xl font-bold">Tonight&apos;s champion<Soon /></h2>
+            <p className="mt-1 text-ink/65">
+              {iWon ? "That's you! Share your card." : `${champ.name} won tonight. Top the board and this card is yours.`}
+            </p>
+            <ChampionCard venue={venue.name} name={champ.name} pts={champ.pts} />
+            <PrimaryButton className="mt-6" onClick={() => {
+              const text = `I'm the Champion of ${venue.name} on SportsAura! Play live at your next match night.`;
+              if (navigator.share) navigator.share({ text, url: location.href }).catch(() => undefined);
+              else navigator.clipboard?.writeText(`${text} ${location.href}`).catch(() => undefined);
+            }}>
+              Share to Instagram or WhatsApp
+            </PrimaryButton>
+            <p className="mt-2 text-center text-sm text-ink/55">Every share advertises {venue.name}.</p>
+            <GhostButton className="mt-6" onClick={() => setStage("venue")}>Now see what {venue.short} gets</GhostButton>
+          </section>
+        )}
+
+        {stage === "venue" && <VenueView venue={venue} coupon={coupons[0]} tonight={tonight} onRestart={restart} />}
       </div>
     </main>
-  );
-}
-
-function DemoBanner() {
-  return (
-    <p className="rounded-xl bg-[#7fe0c8]/12 px-3 py-2 text-center text-[13px] leading-snug text-[#7fe0c8]">
-      Demo · sample match, players and offers. Brands, offers and design may change in the final product.
-    </p>
   );
 }
 
 function Steps({ at }: { at: number }) {
   return (
     <div className="mt-5 flex gap-2" aria-hidden>
-      {["Join", "Play", "Win"].map((s, i) => (
+      {["Join", "Play", "Win", "Share"].map((s, i) => (
         <div key={s} className="flex-1">
           <div className={`h-1.5 rounded-full ${i <= at ? "bg-brand" : "bg-ink/15"}`} />
           <p className={`mt-1 text-xs font-semibold ${i <= at ? "text-brand" : "text-ink/40"}`}>{s}</p>
@@ -276,17 +331,54 @@ function Steps({ at }: { at: number }) {
   );
 }
 
-function VenueView({ venue, coupon, onRestart }: { venue: Venue; coupon: MyCoupon; onRestart: () => void }) {
+function Board({ rows }: { rows: { name: string; pts: number; me?: boolean }[] }) {
+  return (
+    <ol className="mt-3 overflow-hidden rounded-2xl border border-[#1f5257] bg-surface">
+      {rows.map((p, i) => (
+        <li key={p.name + i} className={`flex items-center justify-between px-4 py-3 ${p.me ? "bg-brand/15 font-bold text-brand" : ""} ${i ? "border-t border-[#1f5257]" : ""}`}>
+          <span>{i === 0 ? "🏆 " : `${i + 1}. `}{p.name}{p.me ? " (you)" : ""}</span>
+          <span className="tabular">{p.pts}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function ChampionCard({ venue, name, pts, small }: { venue: string; name: string; pts: number; small?: boolean }) {
+  return (
+    <div className={`relative mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#ffb020] to-[#ff8a00] text-[#0a0a0a] ${small ? "p-4" : "p-6"}`}>
+      <div className="absolute -right-10 -top-10 size-40 rounded-full border-[18px] border-black/10" aria-hidden />
+      <p className="text-xs font-extrabold uppercase tracking-[0.2em]">Champion of</p>
+      <p className={`font-display font-extrabold leading-none ${small ? "text-xl" : "text-3xl"}`}>{venue}</p>
+      <p className={`mt-4 font-display font-extrabold leading-none ${small ? "text-3xl" : "text-5xl"}`}>{name}</p>
+      <p className="mt-2 font-semibold">{pts} points · MI vs CSK (sample)</p>
+      <p className="mt-4 text-sm font-bold opacity-70">SportsAura · play live at match nights</p>
+    </div>
+  );
+}
+
+function Section({ title, children, soon }: { title: string; children: ReactNode; soon?: boolean }) {
+  return (
+    <div className="mt-8">
+      <h3 className="font-display text-2xl font-bold">{title}{soon && <Soon />}</h3>
+      {children}
+    </div>
+  );
+}
+
+function VenueView({ venue, coupon, tonight, onRestart }: {
+  venue: Venue; coupon: MyCoupon; tonight: { name: string; pts: number; me?: boolean }[]; onRestart: () => void;
+}) {
   const benefits = [
-    { t: "Guests stay for the whole match", d: "A question every few minutes keeps eyes on your screen, and tables full through the second innings." },
-    { t: `Your own ${venue.short} leaderboard`, d: "Crown the top player of the night. Regulars come back to defend their spot over the season." },
-    { t: "Your offer inside the game", d: "Winners get your offer on their phone and show it at the bar. You choose the offer and how many go out." },
+    { t: "Guests stay for the whole match", d: "A question every few minutes keeps eyes on your screen and tables full through the second innings." },
+    { t: `Your own ${venue.short} leaderboards`, d: "Tonight's board and a season board across the series. Regulars come back to defend their spot." },
+    { t: "Your offers inside the game", d: "Winners get your offer on their phone. Flash offers at big moments push orders when the room is loudest." },
+    { t: "Free promotion", d: "Champion cards and the Hall of Fame get shared on Instagram and WhatsApp, with your name on them." },
     { t: "Zero work for your staff", d: "We bring the QR table cards and run the questions. Someone from SportsAura is there on pilot night." },
   ];
   return (
     <section className="mt-6">
       <h2 className="font-display text-3xl font-bold">What {venue.short} gets</h2>
-
       <div className="mt-4 space-y-3">
         {benefits.map((b, i) => (
           <div key={b.t} className="flex gap-3 rounded-2xl border border-[#1f5257] bg-surface p-4">
@@ -296,19 +388,57 @@ function VenueView({ venue, coupon, onRestart }: { venue: Venue; coupon: MyCoupo
         ))}
       </div>
 
-      <h3 className="mt-8 font-display text-2xl font-bold">Your offer, as guests see it</h3>
-      <div className="mt-3"><CouponCard c={coupon} compact /></div>
-
-      <h3 className="mt-8 font-display text-2xl font-bold">The recap you get next day</h3>
-      <p className="mt-1 text-sm text-ink/55">Sample numbers, to show the format only.</p>
-      <div className="mt-3 grid grid-cols-2 gap-3">
-        {[["Guests who played", "48"], ["Answers played", "860"], [`${venue.short} offers won`, "21"], ["Top player", "Rohan · 150"]].map(([k, v]) => (
-          <div key={k} className="rounded-2xl bg-surface p-4">
-            <p className="font-display text-2xl font-bold text-brand tabular">{v}</p>
-            <p className="mt-1 text-sm text-ink/65">{k}</p>
+      <Section title="Big-screen mode" soon>
+        <p className="mt-1 text-[15px] text-ink/65">Between overs, your TV shows the live question and your leaderboard, so the whole room plays together.</p>
+        <div className="mt-3 rounded-2xl bg-[#050d0e] p-2 shadow-xl ring-2 ring-[#2a4a4e]">
+          <div className="grid aspect-video grid-cols-[1.4fr_1fr] gap-3 rounded-xl bg-gradient-to-br from-[#1f5257] to-[#0c2427] p-3">
+            <div className="flex flex-col justify-between">
+              <p className="text-[10px] font-bold text-[#7fe0c8]">LIVE AT {venue.name.toUpperCase()}</p>
+              <p className="font-display text-lg font-extrabold leading-tight">Will a wicket fall in the next 2 overs?</p>
+              <div className="flex gap-2 text-[11px] font-bold">
+                <span className="rounded-md bg-brand px-2 py-1 text-on-brand">YES 62%</span>
+                <span className="rounded-md bg-black/30 px-2 py-1">NO 38%</span>
+              </div>
+              <p className="text-[10px] text-ink/70">Scan the table QR to join</p>
+            </div>
+            <div className="rounded-lg bg-black/25 p-2 text-[11px]">
+              <p className="mb-1 font-bold text-brand">TONIGHT</p>
+              {tonight.slice(0, 5).map((p, i) => (
+                <p key={p.name + i} className="flex justify-between py-0.5"><span>{i + 1}. {p.name}</span><span>{p.pts}</span></p>
+              ))}
+            </div>
           </div>
-        ))}
-      </div>
+        </div>
+      </Section>
+
+      <Section title="Your offer, as guests see it">
+        <div className="mt-3"><CouponCard c={coupon} compact /></div>
+      </Section>
+
+      <Section title={`${venue.name} Hall of Fame`} soon>
+        <p className="mt-1 text-[15px] text-ink/65">Every match champion, on a page you can share and show on your screen. Photos only if the winner agrees.</p>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {HALL.map((h) => (
+            <div key={h.name} className="rounded-2xl bg-gradient-to-br from-[#ffb020] to-[#ff8a00] p-3 text-[#0a0a0a]">
+              <p className="text-[10px] font-extrabold uppercase tracking-widest">Champion</p>
+              <p className="font-display text-xl font-extrabold leading-tight">{h.name}</p>
+              <p className="mt-1 text-[11px] font-semibold">{h.match} · {h.pts} pts</p>
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="The recap you get next day">
+        <p className="mt-1 text-sm text-ink/55">Sample numbers, to show the format only.</p>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {[["Guests who played", "48"], ["Answers played", "860"], [`${venue.short} offers won`, "21"], ["Champion", "Rohan · 150"]].map(([k, v]) => (
+            <div key={k} className="rounded-2xl bg-surface p-4">
+              <p className="tabular font-display text-2xl font-bold text-brand">{v}</p>
+              <p className="mt-1 text-sm text-ink/65">{k}</p>
+            </div>
+          ))}
+        </div>
+      </Section>
 
       <div className="mt-8 rounded-2xl bg-brand p-5 text-on-brand">
         <p className="font-display text-2xl font-extrabold">One free match night</p>
