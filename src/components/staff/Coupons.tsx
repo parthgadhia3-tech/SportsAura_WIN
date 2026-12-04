@@ -5,6 +5,8 @@ import { supabase } from "@/lib/supabase";
 import { friendlyError } from "@/lib/copy";
 import { ImageUpload } from "./ImageUpload";
 import { CouponCard, type MyCoupon } from "@/components/patron/Coupons";
+import { validity, ValidityBadge } from "./CouponDashboard";
+import { isAdmitadExport } from "@/lib/couponFeed";
 
 /* ---------------------------------------------------------------- types */
 type Partner = {
@@ -32,8 +34,11 @@ type Campaign = {
   offer_detail: string | null;
   terms: string | null;
   redeem_url: string | null;
-  code_mode: "shared" | "unique" | null;
+  code_mode: "shared" | "unique" | "none" | null;
   shared_code: string | null;
+  starts_at?: string | null;
+  feed_status?: "valid" | "removed" | "invalid" | null;
+  ext_source?: string | null;
   title: string;
   campaign_ref: string | null;
   per_player_cap: number | null;
@@ -484,6 +489,7 @@ export function EventCoupons({ matchId }: { matchId: string | null }) {
   const [adding, setAdding] = useState(false);
   const [moreCodes, setMoreCodes] = useState<{ id: string; text: string } | null>(null);
   const [importing, setImporting] = useState(false);
+  const [feedCount, setFeedCount] = useState<{ live: number; all: number } | null>(null);
   const s = useStatus();
 
   const load = useCallback(async () => {
@@ -491,10 +497,15 @@ export function EventCoupons({ matchId }: { matchId: string | null }) {
     const [{ data: p }, { data: c }, { data: st }] = await Promise.all([
       sb.from("coupon_partners").select("*").order("name"),
       bucket
-        ? sb.from("coupon_campaigns").select("*").is("match_id", null).order("created_at")
+        ? sb.from("coupon_campaigns").select("*").is("match_id", null).is("ext_source", null).order("created_at")
         : sb.from("coupon_campaigns").select("*").eq("match_id", matchId).order("created_at"),
       bucket ? sb.rpc("bucket_stats") : sb.rpc("coupon_stats", { p_match: matchId }),
     ]);
+    if (bucket) {
+      const { data: fc } = await sb.from("coupon_campaigns").select("is_active, starts_at, ends_at, feed_status").is("match_id", null).not("ext_source", "is", null).limit(5000);
+      const list = (fc as Pick<Campaign, "is_active" | "starts_at" | "ends_at" | "feed_status">[]) ?? [];
+      setFeedCount({ all: list.length, live: list.filter((x) => ["live", "ending"].includes(validity({ is_active: x.is_active, starts_at: x.starts_at ?? null, ends_at: x.ends_at, feed_status: x.feed_status ?? null }).key)).length });
+    }
     setPartners((p as Partner[]) ?? []);
     setCamps((c as Campaign[]) ?? []);
     setStats(Object.fromEntries(((st as Partial<Stat>[]) ?? []).map((x) => [x.campaign_id, { pending: 0, failed: 0, last_error: null, issued: 0, codes_left: null, ...x } as Stat])));
@@ -625,11 +636,16 @@ export function EventCoupons({ matchId }: { matchId: string | null }) {
         </span>
       }
     >
+      {bucket && feedCount && feedCount.all > 0 && (
+        <p className="mb-3 rounded-lg bg-[#f3f5f4] px-4 py-2 text-sm">
+          Plus <b>{feedCount.live}</b> live Admitad offers ({feedCount.all} in total), refreshed every morning. See and manage them in <b>Coupon dashboard</b>.
+        </p>
+      )}
       {camps.length > 0 && (
         <table className="mb-4 w-full text-sm">
           <thead className="text-left text-[#5b6865]">
             {bucket ? (
-              <tr><th className="py-1">Coupon</th><th>Limits</th><th>Issued</th><th>Taps on Use it</th><th>Ends</th><th /></tr>
+              <tr><th className="py-1">Coupon</th><th>Limits</th><th>Issued</th><th>Taps on Use it</th><th>Validity</th><th /></tr>
             ) : (
               <tr><th className="py-1">Coupon</th><th>Limits</th><th>Issued</th><th>Waiting</th><th>Failed</th><th /></tr>
             )}
@@ -652,7 +668,7 @@ export function EventCoupons({ matchId }: { matchId: string | null }) {
                         </span>
                         <span className="block text-xs text-[#5b6865]">
                           {c.source === "direct"
-                            ? `Direct from brand · ${c.code_mode === "shared" ? `code ${c.shared_code}` : `${st?.codes_left ?? 0} codes left`}`
+                            ? `Direct from brand · ${c.code_mode === "shared" ? `code ${c.shared_code}` : c.code_mode === "none" ? "no code, link only" : `${st?.codes_left ?? 0} codes left`}`
                             : `Coupons team: ${p?.name ?? "partner"}${p?.mode === "test" ? " (test mode)" : ""}${c.campaign_ref ? ` · ${c.campaign_ref}` : ""}`}
                         </span>
                       </span>
@@ -677,9 +693,7 @@ export function EventCoupons({ matchId }: { matchId: string | null }) {
                   {bucket ? (
                     <>
                       <td className="tabular">{st?.clicks ?? 0}</td>
-                      <td className={`text-xs ${c.ends_at && new Date(c.ends_at) < new Date() ? "font-bold text-red-700" : "text-[#3b4745]"}`}>
-                        {c.ends_at ? new Date(c.ends_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "No end"}
-                      </td>
+                      <td><ValidityBadge v={validity({ is_active: c.is_active, starts_at: c.starts_at ?? null, ends_at: c.ends_at, feed_status: c.feed_status ?? null })} /></td>
                     </>
                   ) : (
                     <>
@@ -872,7 +886,9 @@ function BulkImport({ onDone }: { onDone: () => void }) {
   async function readFile(file: File | undefined) {
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) return s.fail("That file is over 2 MB. Split it into smaller files.");
-    setText(await file.text());
+    const t = await file.text();
+    if (isAdmitadExport(t)) return s.fail("This is an Admitad export. Upload it in Coupon dashboard › Admitad feed, where every offer is checked for validity.");
+    setText(t);
   }
 
   async function save() {

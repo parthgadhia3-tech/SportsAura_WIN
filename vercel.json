@@ -7,6 +7,10 @@
     {
       "path": "/api/coupons/dispatch",
       "schedule": "45 20 * * *"
+    },
+    {
+      "path": "/api/coupons/feed",
+      "schedule": "15 0 * * *"
     }
   ]
 }
