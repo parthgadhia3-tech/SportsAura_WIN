@@ -151,7 +151,7 @@ export function CouponCard({ c, compact }: { c: MyCoupon; compact?: boolean }) {
                 {c.issued_by && !compact ? <span className="block">via {c.issued_by}</span> : null}
               </span>
               {c.link && !expired && (
-                <a href={c.link} target="_blank" rel="noopener sponsored" className="shrink-0 rounded-xl bg-[#C2410C] px-4 py-2 font-semibold text-white">
+                <a href={/^[0-9a-f-]{36}$/i.test(c.id) ? `/api/go/${c.id}` : c.link} target="_blank" rel="noopener sponsored" className="shrink-0 rounded-xl bg-[#C2410C] px-4 py-2 font-semibold text-white">
                   Use it
                 </a>
               )}

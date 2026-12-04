@@ -22,8 +22,9 @@ type Partner = {
 };
 type Campaign = {
   id: string;
-  match_id: string;
+  match_id: string | null;
   partner_id: string | null;
+  ends_at: string | null;
   source: "partner" | "direct";
   brand_name: string | null;
   brand_logo_url: string | null;
@@ -39,7 +40,7 @@ type Campaign = {
   total_cap: number | null;
   is_active: boolean;
 };
-type Stat = { campaign_id: string; title: string; partner: string; issued: number; pending: number; failed: number; last_error: string | null; codes_left: number | null };
+type Stat = { campaign_id: string; title?: string; partner?: string; issued: number; pending: number; failed: number; last_error: string | null; codes_left: number | null; clicks?: number };
 type TestResult = {
   ok: boolean;
   status: number | null;
@@ -466,28 +467,38 @@ const EMPTY_FORM = {
   code_mode: "shared" as "shared" | "unique",
   shared_code: "",
   codes: "",
+  ends_at: "",
 };
 
-export function EventCoupons({ matchId }: { matchId: string }) {
+/** Always-on coupons: every right answer in any match without its own event coupons. */
+export function CouponBucketPanel() {
+  return <EventCoupons matchId={null} />;
+}
+
+export function EventCoupons({ matchId }: { matchId: string | null }) {
+  const bucket = matchId === null;
   const [partners, setPartners] = useState<Partner[]>([]);
   const [camps, setCamps] = useState<Campaign[]>([]);
   const [stats, setStats] = useState<Record<string, Stat>>({});
   const [f, setF] = useState(EMPTY_FORM);
   const [adding, setAdding] = useState(false);
   const [moreCodes, setMoreCodes] = useState<{ id: string; text: string } | null>(null);
+  const [importing, setImporting] = useState(false);
   const s = useStatus();
 
   const load = useCallback(async () => {
     const sb = supabase();
     const [{ data: p }, { data: c }, { data: st }] = await Promise.all([
       sb.from("coupon_partners").select("*").order("name"),
-      sb.from("coupon_campaigns").select("*").eq("match_id", matchId).order("created_at"),
-      sb.rpc("coupon_stats", { p_match: matchId }),
+      bucket
+        ? sb.from("coupon_campaigns").select("*").is("match_id", null).order("created_at")
+        : sb.from("coupon_campaigns").select("*").eq("match_id", matchId).order("created_at"),
+      bucket ? sb.rpc("bucket_stats") : sb.rpc("coupon_stats", { p_match: matchId }),
     ]);
     setPartners((p as Partner[]) ?? []);
     setCamps((c as Campaign[]) ?? []);
-    setStats(Object.fromEntries(((st as Stat[]) ?? []).map((x) => [x.campaign_id, x])));
-  }, [matchId]);
+    setStats(Object.fromEntries(((st as Partial<Stat>[]) ?? []).map((x) => [x.campaign_id, { pending: 0, failed: 0, last_error: null, issued: 0, codes_left: null, ...x } as Stat])));
+  }, [matchId, bucket]);
   useEffect(() => {
     load();
     const t = setInterval(load, 15000);
@@ -524,6 +535,7 @@ export function EventCoupons({ matchId }: { matchId: string }) {
         redeem_url: f.redeem_url.trim() || null,
         code_mode: direct ? f.code_mode : null,
         shared_code: direct && f.code_mode === "shared" ? f.shared_code.trim() : null,
+        ends_at: f.ends_at ? new Date(`${f.ends_at}T23:59:59+05:30`).toISOString() : null,
       })
       .select()
       .single();
@@ -532,7 +544,7 @@ export function EventCoupons({ matchId }: { matchId: string }) {
       const { data: n, error: cErr } = await sb.rpc("add_coupon_codes", { p_campaign: (data as Campaign).id, p_codes: codeList });
       if (cErr) return s.fail(cErr);
       s.ok(`Coupons on. ${n} codes added.`);
-    } else s.ok("Coupons switched on for this event.");
+    } else s.ok(bucket ? "Added to the coupon bucket." : "Coupons switched on for this event.");
     setF(EMPTY_FORM);
     setAdding(false);
     load();
@@ -554,6 +566,7 @@ export function EventCoupons({ matchId }: { matchId: string }) {
   }
 
   async function retry() {
+    if (!matchId) return;
     const { data, error } = await supabase().rpc("retry_coupon_issues", { p_match: matchId });
     if (error) return s.fail(error);
     sendQueuedCoupons();
@@ -598,19 +611,28 @@ export function EventCoupons({ matchId }: { matchId: string }) {
 
   return (
     <Panel
-      title="Coupons for right answers"
-      intro="Every right answer in this event wins a coupon, shown on the player's result and saved in Rewards. Add more than one to rotate brands. Changes apply straight away, even during the event."
+      title={bucket ? "Coupon bucket" : "Coupons for right answers"}
+      intro={
+        bucket
+          ? "Always-on coupons. Every right answer in any event wins one, unless that event has its own coupons (sponsors always come first). Brands rotate so players get variety. Add offers one by one, or many at once with Bulk import."
+          : "Every right answer in this event wins a coupon, shown on the player's result and saved in Rewards. Add more than one to rotate brands. If you add none here, the coupon bucket is used. Changes apply straight away, even during the event."
+      }
       aside={
         <span className="flex gap-2">
-          {anyFailed && <button className="btn btn-line !py-1" onClick={retry}>Retry failed</button>}
-          {!adding && <button className="btn btn-dark !py-1" onClick={() => setAdding(true)}>+ Add coupons</button>}
+          {anyFailed && !bucket && <button className="btn btn-line !py-1" onClick={retry}>Retry failed</button>}
+          {bucket && !adding && !importing && <button className="btn btn-line !py-1" onClick={() => setImporting(true)}>Bulk import</button>}
+          {!adding && !importing && <button className="btn btn-dark !py-1" onClick={() => setAdding(true)}>+ Add coupons</button>}
         </span>
       }
     >
       {camps.length > 0 && (
         <table className="mb-4 w-full text-sm">
           <thead className="text-left text-[#5b6865]">
-            <tr><th className="py-1">Coupon</th><th>Limits</th><th>Issued</th><th>Waiting</th><th>Failed</th><th /></tr>
+            {bucket ? (
+              <tr><th className="py-1">Coupon</th><th>Limits</th><th>Issued</th><th>Taps on Use it</th><th>Ends</th><th /></tr>
+            ) : (
+              <tr><th className="py-1">Coupon</th><th>Limits</th><th>Issued</th><th>Waiting</th><th>Failed</th><th /></tr>
+            )}
           </thead>
           <tbody>
             {camps.map((c) => {
@@ -652,8 +674,19 @@ export function EventCoupons({ matchId }: { matchId: string }) {
                     {c.total_cap ? `${c.total_cap} in total` : "No total limit"}
                   </td>
                   <td className="tabular font-semibold">{st?.issued ?? 0}</td>
-                  <td className="tabular">{st?.pending ?? 0}</td>
-                  <td className={`tabular ${st?.failed ? "font-bold text-red-700" : ""}`}>{st?.failed ?? 0}</td>
+                  {bucket ? (
+                    <>
+                      <td className="tabular">{st?.clicks ?? 0}</td>
+                      <td className={`text-xs ${c.ends_at && new Date(c.ends_at) < new Date() ? "font-bold text-red-700" : "text-[#3b4745]"}`}>
+                        {c.ends_at ? new Date(c.ends_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "No end"}
+                      </td>
+                    </>
+                  ) : (
+                    <>
+                      <td className="tabular">{st?.pending ?? 0}</td>
+                      <td className={`tabular ${st?.failed ? "font-bold text-red-700" : ""}`}>{st?.failed ?? 0}</td>
+                    </>
+                  )}
                   <td className="space-y-1 text-right">
                     <button className="btn btn-line !py-1" onClick={() => toggle(c)}>{c.is_active ? "Pause" : "Resume"}</button>
                     {c.code_mode === "unique" && moreCodes?.id !== c.id && (
@@ -666,7 +699,12 @@ export function EventCoupons({ matchId }: { matchId: string }) {
           </tbody>
         </table>
       )}
-      {camps.length === 0 && !adding && <p className="mb-2 text-sm text-[#5b6865]">Coupons are off for this event. Players get points only.</p>}
+      {camps.length === 0 && !adding && !importing && (
+        <p className="mb-2 text-sm text-[#5b6865]">
+          {bucket ? "The bucket is empty. Events without their own coupons give points only." : "No coupons for this event yet, so the coupon bucket is used."}
+        </p>
+      )}
+      {importing && <BulkImport onDone={() => { setImporting(false); load(); }} />}
 
       {adding && (
         <div className="grid gap-5 border-t border-[#eef1ef] pt-4 xl:grid-cols-[1fr_340px]">
@@ -735,13 +773,14 @@ export function EventCoupons({ matchId }: { matchId: string }) {
               </>
             )}
 
+            <label className="sm:w-1/2">Last day to hand it out (optional)<input type="date" value={f.ends_at} onChange={(e) => set({ ends_at: e.target.value })} /></label>
             <div className="grid gap-3 sm:grid-cols-3">
               <label>Campaign name (staff only)<input maxLength={80} value={f.title} onChange={(e) => set({ title: e.target.value })} placeholder="Optional" /></label>
               <label>Max per player<input type="number" min={1} max={100} value={f.per_player_cap} onChange={(e) => set({ per_player_cap: e.target.value })} placeholder="No limit" /></label>
               <label>Max in total<input type="number" min={1} max={1000000} value={f.total_cap} onChange={(e) => set({ total_cap: e.target.value })} placeholder="No limit" /></label>
             </div>
             <div className="flex items-center gap-2">
-              <button className="btn btn-dark">Switch on coupons</button>
+              <button className="btn btn-dark">{bucket ? "Add to bucket" : "Switch on coupons"}</button>
               <button type="button" className="btn btn-line" onClick={() => { setAdding(false); setF(EMPTY_FORM); }}>Cancel</button>
               {s.node}
             </div>
@@ -760,5 +799,137 @@ export function EventCoupons({ matchId }: { matchId: string }) {
       )}
       {!adding && s.node}
     </Panel>
+  );
+}
+
+/* ---------------------------------------------------------- bulk import */
+const CSV_HEADERS = ["brand", "offer", "detail", "code", "link", "terms", "ends", "logo"] as const;
+const CSV_TEMPLATE =
+  "brand,offer,detail,code,link,terms,ends,logo\n" +
+  'Crunch Box,20% OFF,on your first order,CRUNCH20,https://example.com/offer,"Min order Rs 299",2026-12-31,\n';
+
+/** Split CSV text into rows, handling quoted fields with commas and quotes. */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); cell = "";
+      if (row.some((c) => c.trim())) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  row.push(cell);
+  if (row.some((c) => c.trim())) rows.push(row);
+  return rows;
+}
+
+type ImportRow = { line: number; brand: string; offer: string; detail: string; code: string; link: string; terms: string; ends: string; logo: string; error?: string };
+
+function checkRows(text: string): ImportRow[] {
+  const all = parseCsv(text.trim());
+  if (all.length === 0) return [];
+  const head = all[0].map((h) => h.trim().toLowerCase());
+  const hasHeader = head.includes("brand") && head.includes("offer");
+  const idx = (k: string, fallback: number) => (hasHeader ? head.indexOf(k) : fallback);
+  const pos = Object.fromEntries(CSV_HEADERS.map((k, i) => [k, idx(k, i)])) as Record<(typeof CSV_HEADERS)[number], number>;
+  return all.slice(hasHeader ? 1 : 0).map((r, i) => {
+    const get = (k: (typeof CSV_HEADERS)[number]) => (pos[k] >= 0 ? (r[pos[k]] ?? "").trim() : "");
+    const row: ImportRow = { line: i + (hasHeader ? 2 : 1), brand: get("brand"), offer: get("offer"), detail: get("detail"), code: get("code").toUpperCase(), link: get("link"), terms: get("terms"), ends: get("ends"), logo: get("logo") };
+    const errs: string[] = [];
+    if (row.brand.length < 2 || row.brand.length > 60) errs.push("brand 2 to 60 letters");
+    if (row.offer.length < 2 || row.offer.length > 40) errs.push("offer 2 to 40 letters");
+    if (row.detail.length > 80) errs.push("detail over 80 letters");
+    if (row.code.length < 3 || row.code.length > 40) errs.push("code 3 to 40 letters");
+    if (row.link && !/^https:\/\/[^\s"'<>]+$/.test(row.link)) errs.push("link must start with https://");
+    if (row.logo && !/^https:\/\/[^\s"'()<>]+$/.test(row.logo)) errs.push("logo must be an https link");
+    if (row.ends && !/^\d{4}-\d{2}-\d{2}$/.test(row.ends)) errs.push("ends as YYYY-MM-DD");
+    if (row.ends && /^\d{4}-\d{2}-\d{2}$/.test(row.ends) && new Date(`${row.ends}T23:59:59+05:30`) < new Date()) errs.push("already ended");
+    if (row.terms.length > 400) errs.push("terms over 400 letters");
+    if (errs.length) row.error = errs.join(", ");
+    return row;
+  });
+}
+
+function BulkImport({ onDone }: { onDone: () => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const s = useStatus();
+  const rows = text.trim() ? checkRows(text) : [];
+  const good = rows.filter((r) => !r.error);
+  const bad = rows.filter((r) => r.error);
+
+  async function readFile(file: File | undefined) {
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) return s.fail("That file is over 2 MB. Split it into smaller files.");
+    setText(await file.text());
+  }
+
+  async function save() {
+    if (good.length === 0) return s.fail("Nothing to import yet.");
+    setBusy(true);
+    const { error } = await supabase()
+      .from("coupon_campaigns")
+      .insert(
+        good.map((r) => ({
+          match_id: null,
+          source: "direct",
+          title: `${r.brand} ${r.offer}`.slice(0, 80),
+          brand_name: r.brand,
+          brand_logo_url: r.logo || null,
+          offer_headline: r.offer,
+          offer_detail: r.detail || null,
+          terms: r.terms || null,
+          redeem_url: r.link || null,
+          code_mode: "shared",
+          shared_code: r.code,
+          ends_at: r.ends ? new Date(`${r.ends}T23:59:59+05:30`).toISOString() : null,
+        })),
+      );
+    setBusy(false);
+    if (error) return s.fail(error);
+    s.ok(`${good.length} coupons added to the bucket.`);
+    setText("");
+    setTimeout(onDone, 800);
+  }
+
+  return (
+    <div className="mb-4 flex flex-col gap-3 border-t border-[#eef1ef] pt-4">
+      <p className="text-sm text-[#3b4745]">
+        Paste rows or upload a CSV file with these columns: <span className="font-mono text-xs">brand, offer, detail, code, link, terms, ends, logo</span>.
+        Only brand, offer and code are required. Use your affiliate (for example Cuelinks) tracking link as the link, and the last day as YYYY-MM-DD.{" "}
+        <a className="font-semibold underline" download="coupon-bucket-template.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(CSV_TEMPLATE)}`}>
+          Download template
+        </a>
+      </p>
+      <input type="file" accept=".csv,text/csv" onChange={(e) => readFile(e.target.files?.[0])} />
+      <textarea rows={6} className="font-mono text-xs" value={text} onChange={(e) => setText(e.target.value)} placeholder={CSV_TEMPLATE} />
+      {rows.length > 0 && (
+        <p className="text-sm">
+          <span className="font-semibold text-emerald-700">{good.length} ready</span>
+          {bad.length > 0 && <span className="font-semibold text-red-700"> · {bad.length} with problems (not imported)</span>}
+        </p>
+      )}
+      {bad.length > 0 && (
+        <ul className="max-h-40 overflow-auto rounded-lg bg-red-50 p-3 text-xs text-red-800">
+          {bad.slice(0, 50).map((r) => <li key={r.line}>Row {r.line}{r.brand ? ` (${r.brand})` : ""}: {r.error}</li>)}
+        </ul>
+      )}
+      <div className="flex items-center gap-2">
+        <button className="btn btn-dark" disabled={busy || good.length === 0} onClick={save}>{busy ? "Importing…" : `Import ${good.length || ""} coupons`}</button>
+        <button className="btn btn-line" onClick={onDone}>Cancel</button>
+        {s.node}
+      </div>
+    </div>
   );
 }
