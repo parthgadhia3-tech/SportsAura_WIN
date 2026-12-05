@@ -17,7 +17,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   const db = supabaseAdmin();
   const { data } = await db
     .from("coupon_issues")
-    .select("id, link, status, coupon_campaigns(redeem_url)")
+    .select("id, user_id, link, status, coupon_campaigns(redeem_url)")
     .eq("id", id)
     .maybeSingle();
   const camp = (data?.coupon_campaigns ?? null) as { redeem_url: string | null } | { redeem_url: string | null }[] | null;
@@ -31,6 +31,12 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     target = null;
   }
   if (!target || target.protocol !== "https:") return Response.redirect(fallback, 302);
+
+  // Winnings unlock only after the player's mobile number is verified.
+  const { data: owner } = await db.auth.admin.getUserById(data!.user_id as string);
+  if (!owner.user?.phone || !owner.user.phone_confirmed_at) {
+    return Response.redirect(new URL("/rewards?unlock=1", request.url), 302);
+  }
 
   await db.from("coupon_clicks").insert({ issue_id: id });
   return new Response(null, { status: 302, headers: { Location: target.toString(), "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });

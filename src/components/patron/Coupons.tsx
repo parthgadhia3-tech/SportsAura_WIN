@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { COUPONS_CHANGED, VerifyPhoneSheet } from "./VerifyPhone";
 
 export type MyCoupon = {
   id: string;
@@ -19,6 +20,8 @@ export type MyCoupon = {
   question_id: string;
   match_title: string;
   issued_by: string | null;
+  /** Code and link stay hidden until the player verifies their mobile number. */
+  locked?: boolean;
 };
 
 /** Ask the server to fetch this player's waiting coupons from the partner now. */
@@ -44,6 +47,12 @@ export function useMyCoupons(matchId?: string, refreshKey?: unknown) {
     tries.current = 0;
     load();
   }, [load, refreshKey]);
+
+  useEffect(() => {
+    const on = () => load();
+    window.addEventListener(COUPONS_CHANGED, on);
+    return () => window.removeEventListener(COUPONS_CHANGED, on);
+  }, [load]);
 
   const waiting = coupons?.some((c) => c.status === "pending") ?? false;
   useEffect(() => {
@@ -75,6 +84,7 @@ const initials = (name: string) =>
  */
 export function CouponCard({ c, compact }: { c: MyCoupon; compact?: boolean }) {
   const [copied, setCopied] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const [now] = useState(() => Date.now());
   const expired = c.expires_at ? new Date(c.expires_at).getTime() < now : false;
   const notch = { background: "var(--brand-bg, #0C2427)", backgroundAttachment: "fixed" } as const;
@@ -117,6 +127,22 @@ export function CouponCard({ c, compact }: { c: MyCoupon; compact?: boolean }) {
           </p>
         ) : c.status === "failed" ? (
           <p className="text-[15px] text-[#14201F]/75">This coupon couldn&apos;t be issued yet. We&apos;ll keep trying.</p>
+        ) : c.locked ? (
+          <>
+            <button
+              className="flex w-full items-center justify-between gap-3 rounded-xl border-2 border-dashed border-[#C2410C]/50 bg-[#FFF3E8] px-4 py-2.5"
+              onClick={() => setUnlocking(true)}
+              aria-label="Verify your mobile number to unlock this coupon"
+            >
+              <span className="min-w-0 text-left">
+                <span className="block text-[11px] font-semibold uppercase tracking-widest text-[#14201F]/55">Code</span>
+                <span className="block select-none font-display text-2xl font-bold tracking-wider blur-[6px]" aria-hidden>SPORTS20</span>
+              </span>
+              <span className="shrink-0 rounded-lg bg-[#C2410C] px-3 py-1.5 text-sm font-semibold text-white">🔒 Unlock</span>
+            </button>
+            <p className="mt-2 text-[13px] leading-snug text-[#14201F]/65">Verify your mobile number once to unlock this and every coupon you win.</p>
+            {unlocking && <VerifyPhoneSheet onClose={() => setUnlocking(false)} />}
+          </>
         ) : (
           <>
             {c.code && (

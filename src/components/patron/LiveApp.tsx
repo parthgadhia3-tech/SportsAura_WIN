@@ -7,7 +7,7 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { themeVars } from "@/lib/theme";
 import type { Match, Profile, Sponsor, Theme } from "@/lib/types";
-import { PhoneLogin } from "./PhoneLogin";
+import { HomeRequired, SignIn } from "./HomeGate";
 import { Onboarding } from "./Onboarding";
 import { PlayTab } from "./PlayTab";
 import { LeaderboardTab } from "./LeaderboardTab";
@@ -95,7 +95,7 @@ export function LiveApp() {
     }
     supabase()
       .from("users")
-      .select("id, display_name, age_verified_21, age_verified_25, consent_agreed_at, marketing_consent_at")
+      .select("id, display_name, age_verified_21, age_verified_25, consent_agreed_at, marketing_consent_at, home_district_id")
       .eq("id", session.user.id)
       .is("deleted_at", null)
       .maybeSingle()
@@ -136,13 +136,19 @@ export function LiveApp() {
   if (!session)
     return (
       <Shell>
-        <PhoneLogin heading={`${selected.title} is live`} intro="Sign in with your mobile number to play. It takes 20 seconds, and you only do it once." />
+        <SignIn heading={`${selected.title} is live`} intro="Sign in to play. It takes 20 seconds, and you only do it once." />
       </Shell>
     );
   if (!profile)
     return (
       <Shell>
         <Onboarding onDone={setProfile} />
+      </Shell>
+    );
+  if (!profile.home_district_id)
+    return (
+      <Shell>
+        <HomeRequired profile={profile} onDone={(d) => setProfile({ ...profile, home_district_id: d })} />
       </Shell>
     );
 

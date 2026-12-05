@@ -129,6 +129,7 @@ export interface Profile {
   age_verified_25: boolean;
   consent_agreed_at: string;
   marketing_consent_at: string | null;
+  home_district_id?: number | null;
 }
 
 export interface Banner {

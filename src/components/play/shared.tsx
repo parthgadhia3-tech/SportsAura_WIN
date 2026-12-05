@@ -5,7 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { themeVars } from "@/lib/theme";
 import type { Profile } from "@/lib/types";
-import { PhoneLogin } from "@/components/patron/PhoneLogin";
+import { HomeRequired, SignIn } from "@/components/patron/HomeGate";
 import { Onboarding } from "@/components/patron/Onboarding";
 import { Spinner } from "@/components/patron/ui";
 
@@ -173,7 +173,7 @@ export const buzz = (ms: number | number[]) => {
 export function PlayShell({
   children,
   heading = "Quiz your friends. Anywhere.",
-  intro = "Free trivia rooms for your group: cricket, Bollywood, current affairs or any topic you like. Your mobile number is your login.",
+  intro = "Free trivia rooms for your group: cricket, Bollywood, current affairs or any topic you like. Sign in with Google or your mobile number.",
 }: {
   children: (ctx: { profile: Profile }) => ReactNode;
   heading?: string;
@@ -196,7 +196,7 @@ export function PlayShell({
     }
     supabase()
       .from("users")
-      .select("id, display_name, age_verified_21, age_verified_25, consent_agreed_at, marketing_consent_at")
+      .select("id, display_name, age_verified_21, age_verified_25, consent_agreed_at, marketing_consent_at, home_district_id")
       .eq("id", session.user.id)
       .is("deleted_at", null)
       .maybeSingle()
@@ -207,9 +207,10 @@ export function PlayShell({
   if (session === undefined || (session && profile === undefined)) body = <Spinner label="Opening" />;
   else if (!session)
     body = (
-      <PhoneLogin heading={heading} intro={intro} />
+      <SignIn heading={heading} intro={intro} />
     );
   else if (!profile) body = <Onboarding onDone={setProfile} />;
+  else if (!profile.home_district_id) body = <HomeRequired profile={profile} onDone={(d) => setProfile({ ...profile, home_district_id: d })} />;
   else body = children({ profile });
 
   return (

@@ -13,7 +13,7 @@ export interface LegalSettings {
   support_email: string | null;
 }
 
-export const LEGAL_UPDATED = "22 November 2026";
+export const LEGAL_UPDATED = "5 December 2026";
 export const LEGAL_VERSION = "2026-11-22";
 
 export type LegalSection = { heading: string; paras: string[] };
@@ -98,7 +98,7 @@ export function termsOfUse(s: LegalSettings | null): LegalSection[] {
     {
       heading: "9. Your account",
       paras: [
-        "You sign in with your mobile number and a one-time code. Keep your phone secure, because anyone with access to it may be able to use your account.",
+        "You sign in with Google or with your mobile number and a one-time code. To use coupons or prizes you win, you must verify your mobile number once with a one-time code. Keep your phone secure, because anyone with access to it may be able to use your account.",
         "You can delete your account at any time from Me, then Delete my account and data.",
       ],
     },
@@ -147,8 +147,9 @@ export function privacyNotice(s: LegalSettings | null): LegalSection[] {
     {
       heading: "2. What we collect",
       paras: [
-        "Your mobile number (to sign you in), your display name, your age confirmation, and the dates you agreed to our terms and (if you chose it) match reminders and offers.",
-        "Your answers, points, leaderboard positions, the groups you create or join, and the coupons you win. We do not collect your location.",
+        "Your mobile number (to sign you in and to unlock winnings), or your Google account's name and email if you sign in with Google, your display name, your age confirmation, and the dates you agreed to our terms and (if you chose it) match reminders and offers.",
+        "The city, town or village you choose as your home, with its district and state, used for city and state leaderboards. You choose it yourself; we do not track your device's location. Leaderboards show your display name and city, never your exact place.",
+        "Your answers, points, leaderboard positions, the groups you create or join, and the coupons you win.",
         "When you open a sponsor's link, we record that it was opened (including your browser type).",
         "If you play trivia rooms: room names and codes, who is in each room, your answers, scores, reactions and any question reports, and topics you type for AI questions.",
         "Basic technical logs needed to keep the service secure.",
