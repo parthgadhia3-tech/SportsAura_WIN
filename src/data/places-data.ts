@@ -1,4 +1,4 @@
-/* All places in India for the home picker: India Post pincode directory (data.gov.in, GODL-India licence),
+/* check-copy:allow (this file is official India Post place names, e.g. villages called "Bet"). All places in India for the home picker: India Post pincode directory (data.gov.in, GODL-India licence),
    cleaned and de-duplicated. One line per place: name|districtId|rank (-1 district, 0 head office/alias, 1 sub office, 2 branch office). */
 export const PLACES_RAW = `Chhatrapati Sambhajinagar|371|0
 Dharashiv|390|0
