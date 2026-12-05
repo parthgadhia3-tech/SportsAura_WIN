@@ -255,14 +255,14 @@ begin
     select null, 'direct', r->>'title', r->>'brand', nullif(r->>'logo', ''), r->>'headline', nullif(r->>'detail', ''),
            nullif(r->>'terms', ''), nullif(r->>'link', ''), r->>'code_mode', nullif(r->>'code', ''),
            nullif(r->>'starts_at', '')::timestamptz, nullif(r->>'ends_at', '')::timestamptz,
-           r->>'program_key', p_source, r->>'ext_id', 'valid', nullif(r->>'note', ''), now()
+           r->>'program_key', p_source, r->>'ext_id', 'valid', nullif(r->>'note', ''), started
       from jsonb_array_elements(p_rows) r
     on conflict (ext_source, ext_id) do update set
       title = excluded.title, brand_name = excluded.brand_name, brand_logo_url = excluded.brand_logo_url,
       offer_headline = excluded.offer_headline, offer_detail = excluded.offer_detail, terms = excluded.terms,
       redeem_url = excluded.redeem_url, code_mode = excluded.code_mode, shared_code = excluded.shared_code,
       starts_at = excluded.starts_at, ends_at = excluded.ends_at, program_key = excluded.program_key,
-      feed_status = 'valid', feed_note = excluded.feed_note, last_seen_at = now()
+      feed_status = 'valid', feed_note = excluded.feed_note, last_seen_at = started
     returning (xmax = 0) as inserted
   )
   select count(*) filter (where inserted), count(*) filter (where not inserted) into n_added, n_updated from up;
