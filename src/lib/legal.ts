@@ -70,6 +70,7 @@ export function termsOfUse(s: LegalSettings | null): LegalSection[] {
       paras: [
         "Matches and questions may be presented by sponsors, whose names and logos appear in the game. Opening a sponsor's link takes you to their website, which is governed by their own terms and privacy policy.",
         "In some events a right answer also wins a coupon. Coupons are issued by the partner named on them, not by us, and follow that partner's terms, availability and expiry dates. They can't be exchanged for cash.",
+        "Some coupon links are affiliate links: if you buy something through them, SportsAura may earn a small commission from the brand or an affiliate network. It costs you nothing extra and never changes what you win.",
         "To issue a coupon, we send the partner only an anonymous player reference and the event details. We do not share your name or mobile number with them.",
       ],
     },
@@ -169,7 +170,7 @@ export function privacyNotice(s: LegalSettings | null): LegalSection[] {
       heading: "4. Who sees it",
       paras: [
         "Other players see only your display name and points on leaderboards. Members of a group you join see your display name and points in that group.",
-        "Sponsors and coupon partners do not receive your personal data from us. Coupon partners receive only an anonymous player reference. If you open a sponsor's link, that sponsor's own privacy policy applies to what you share with them.",
+        "Sponsors and coupon partners do not receive your personal data from us. Coupon partners receive only an anonymous player reference. If you open a sponsor's or coupon link, it may pass through an affiliate network (such as Admitad) that uses cookies to record the visit for commission. That network's and the brand's own privacy policies apply to what happens there.",
         "We use service providers to run SportsAura: Supabase (database, hosted in Mumbai, India), Vercel (website hosting), Twilio (sending sign-in codes by SMS) and Anthropic (writing and checking trivia questions with AI), which may process data outside India. They act on our instructions and must protect your data.",
         "When you type a topic for an AI trivia room, only the topic text is sent to Anthropic, never your name, number or other personal data.",
         "We do not sell your personal data. We may disclose data where the law requires it.",
