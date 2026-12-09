@@ -36,15 +36,25 @@ const DEFAULT_VENUE: Venue = {
 /* A made-up brand, only to show where sponsors appear. Not a real company. */
 const BRAND = { name: "FIZZORA", line: "Stay sharp. Stay fizzy.", kind: "example brand" };
 
+const BRAND_LOGO = "/demo/fizzora-mark.svg";
+
 function BrandMark({ size = 22 }: { size?: number }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={BRAND_LOGO} width={size} height={size} alt="" aria-hidden className="shrink-0" />;
+}
+
+/** The example brand's full logo: bottle-cap mark plus wordmark. */
+function BrandLockup({ size = 40, dark = true, tagline = true }: { size?: number; dark?: boolean; tagline?: boolean }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className="shrink-0">
-      <circle cx="12" cy="12" r="11" fill="#2DD4BF" />
-      <circle cx="8" cy="9" r="2" fill="#0B3B3C" />
-      <circle cx="14.5" cy="7" r="1.3" fill="#0B3B3C" />
-      <circle cx="15" cy="13.5" r="2.6" fill="#0B3B3C" />
-      <circle cx="9" cy="16" r="1.4" fill="#0B3B3C" />
-    </svg>
+    <span className="inline-flex items-center gap-2.5">
+      <BrandMark size={size} />
+      <span className="leading-none">
+        <span className={`block font-display font-extrabold tracking-[0.12em] ${dark ? "text-white" : "text-[#0B3B3C]"}`} style={{ fontSize: size * 0.62 }}>
+          FIZZ<span className={dark ? "text-[#A3E635]" : "text-[#0F766E]"}>O</span>RA
+        </span>
+        {tagline && <span className={`mt-1 block font-semibold ${dark ? "text-[#9ff3e6]" : "text-[#0F766E]"}`} style={{ fontSize: Math.max(10, size * 0.26) }}>{BRAND.line}</span>}
+      </span>
+    </span>
   );
 }
 
@@ -52,8 +62,8 @@ function BrandMark({ size = 22 }: { size?: number }) {
 function BrandStrip({ label = "Presented by", className = "" }: { label?: string; className?: string }) {
   return (
     <div className={`flex items-center gap-2 rounded-lg bg-[#2DD4BF]/12 px-3 py-1.5 text-[12px] font-semibold text-[#9ff3e6] ${className}`}>
-      <BrandMark size={16} />
-      <span>{label} <b className="tracking-wider text-white">{BRAND.name}</b></span>
+      <span>{label}</span>
+      <BrandLockup size={20} tagline={false} />
       <span className="ml-auto text-[10px] font-medium uppercase tracking-wider opacity-60">Brand space</span>
     </div>
   );
@@ -84,9 +94,9 @@ const HALL = [
 
 type Stage = "intro" | "name" | "play" | "board" | "champion" | "venue";
 
-function makeCoupon(id: string, brand: string, offer: string, detail: string, code: string, terms: string): MyCoupon {
+function makeCoupon(id: string, brand: string, offer: string, detail: string, code: string, terms: string, logo: string | null = null): MyCoupon {
   return {
-    id, status: "issued", code, link: null, brand_name: brand, brand_logo: null, offer, offer_detail: detail, terms,
+    id, status: "issued", code, link: null, brand_name: brand, brand_logo: logo, offer, offer_detail: detail, terms,
     expires_at: null, created_at: "", issued_at: "", question_id: "", match_title: "Sample match", issued_by: null,
   };
 }
@@ -114,7 +124,7 @@ export function VenueDemo() {
     () => [
       makeCoupon("v", venue.name, venue.offer, venue.offerDetail, `${tag}-DEMO`, "Example of the venue's own offer. Show this at the bar."),
       makeCoupon("b", `${BRAND.name} (example brand)`, "BUY 1 GET 1", "on any FIZZORA drink", "FIZZ2X",
-        "Example of a sponsor brand coupon. FIZZORA is a made-up brand for this demo; real brands and offers will differ."),
+        "Example of a sponsor brand coupon. FIZZORA is a made-up brand for this demo; real brands and offers will differ.", BRAND_LOGO),
     ],
     [venue, tag],
   );
@@ -442,7 +452,7 @@ function VenueView({ venue, coupon, tonight, onRestart }: {
                 <span className="rounded-md bg-brand px-2 py-1 text-on-brand">YES 62%</span>
                 <span className="rounded-md bg-black/30 px-2 py-1">NO 38%</span>
               </div>
-              <p className="flex items-center gap-1 text-[10px] text-ink/70">Scan the table QR to join · <BrandMark size={11} /> {BRAND.name}</p>
+              <p className="text-[10px] text-ink/70">Scan the table QR to join</p>
             </div>
             <div className="rounded-lg bg-black/25 p-2 text-[11px]">
               <p className="mb-1 font-bold text-brand">TONIGHT</p>
@@ -450,6 +460,10 @@ function VenueView({ venue, coupon, tonight, onRestart }: {
                 <p key={p.name + i} className="flex justify-between py-0.5"><span>{i + 1}. {p.name}</span><span>{p.pts}</span></p>
               ))}
             </div>
+          </div>
+          <div className="mt-1.5 flex items-center justify-between rounded-lg bg-[#0B3B3C] px-3 py-1.5">
+            <span className="text-[9px] font-semibold uppercase tracking-widest text-[#9ff3e6]">Tonight&apos;s game presented by</span>
+            <BrandLockup size={18} tagline={false} />
           </div>
         </div>
       </Section>
@@ -460,11 +474,27 @@ function VenueView({ venue, coupon, tonight, onRestart }: {
           Where a sponsor appears in the game. Shown here with <b>{BRAND.name}</b>, a made-up {BRAND.kind}. Any brand can take these spaces:
           food delivery, drinks, apparel, telecom or a brand {venue.short} already works with.
         </p>
+        <div className="mt-4 overflow-hidden rounded-2xl border border-[#1f5257]">
+          <p className="bg-surface px-4 pt-3 text-sm font-semibold text-ink/70">The brand&apos;s logo, as it appears</p>
+          <div className="grid grid-cols-2">
+            <div className="flex items-center justify-center bg-surface px-3 py-6"><BrandLockup size={34} /></div>
+            <div className="flex items-center justify-center bg-[#F4FFFB] px-3 py-6"><BrandLockup size={34} dark={false} /></div>
+          </div>
+          <div className="flex items-end justify-around gap-2 bg-surface px-3 pb-4 pt-2 text-center text-[11px] text-ink/60">
+            <span className="flex flex-col items-center gap-1.5"><span className="flex size-14 items-center justify-center rounded-xl bg-white p-1.5"><BrandMark size={44} /></span>Coupon tile</span>
+            <span className="flex flex-col items-center gap-1.5"><BrandLockup size={22} tagline={false} />Leaderboard strip</span>
+            <span className="flex flex-col items-center gap-1.5"><BrandMark size={18} />Small badge</span>
+          </div>
+          <p className="border-t border-[#1f5257] bg-surface px-4 py-2.5 text-[13px] text-ink/60">
+            A real sponsor sends its logo file (SVG or PNG). We place it in these sizes on dark and light backgrounds.
+          </p>
+        </div>
+
         <div className="mt-4 space-y-3">
           {[
             { t: "Sponsored question", d: "\"This question is brought to you by…\" on chosen questions, at peak attention.", m: <BrandStrip label="This question is brought to you by" /> },
             { t: "Leaderboard title", d: "Tonight's and the season board carry the sponsor's name all night.", m: <BrandStrip /> },
-            { t: "Coupon for every right answer", d: "The brand's own offer lands on the winner's phone, with a link to its app or site.", m: <CouponCard c={makeCoupon("bs", `${BRAND.name} (example brand)`, "BUY 1 GET 1", "on any FIZZORA drink", "FIZZ2X", "Example only.")} compact /> },
+            { t: "Coupon for every right answer", d: "The brand's own offer lands on the winner's phone, with a link to its app or site.", m: <CouponCard c={makeCoupon("bs", `${BRAND.name} (example brand)`, "BUY 1 GET 1", "on any FIZZORA drink", "FIZZ2X", "Example only.", BRAND_LOGO)} compact /> },
             { t: "Wicket and six moments", d: "A flash offer from the brand when the room is loudest.", m: <BrandStrip label="Wicket moment by" /> },
             { t: "Champion card and prize", d: "Every shared champion card shows the prize sponsor on Instagram and WhatsApp.", m: <ChampionCard venue={venue.name} name="Rohan" pts={150} small sponsored /> },
             { t: "Big screen in the venue", d: "The sponsor's logo on the TV between overs, next to the live question.", m: <BrandStrip label="On screen with" /> },
