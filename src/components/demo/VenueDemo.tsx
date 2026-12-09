@@ -12,12 +12,16 @@ import { RoughDay } from "@/components/patron/RoughDay";
  * Features marked <Soon/> are planned and shown for the pitch only.
  * ------------------------------------------------------------------ */
 
-type Venue = { name: string; short: string; offer: string; offerDetail: string; flash: string; flashDetail: string };
+type Venue = { name: string; short: string; tag?: string; offer: string; offerDetail: string; flash: string; flashDetail: string };
 
 const VENUES: Record<string, Venue> = {
   "tap-andheri": {
     name: "TAP Andheri", short: "TAP", offer: "FREE FRIES", offerDetail: "with your next pitcher",
     flash: "HAPPY-HOUR PITCHERS", flashDetail: "for the next 10 minutes",
+  },
+  "irish-house": {
+    name: "The Irish House", short: "Irish House", tag: "IRISH", offer: "FREE LOADED FRIES", offerDetail: "with your next order",
+    flash: "HAPPY-HOUR PRICES", flashDetail: "for the next 10 minutes",
   },
   "social-goregaon": {
     name: "Goregaon Social", short: "Social", offer: "FREE NACHOS", offerDetail: "with your next round",
@@ -28,6 +32,32 @@ const DEFAULT_VENUE: Venue = {
   name: "Your venue", short: "your venue", offer: "FREE STARTER", offerDetail: "with your next round",
   flash: "HAPPY-HOUR PRICES", flashDetail: "for the next 10 minutes",
 };
+
+/* A made-up brand, only to show where sponsors appear. Not a real company. */
+const BRAND = { name: "FIZZORA", line: "Stay sharp. Stay fizzy.", kind: "example brand" };
+
+function BrandMark({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className="shrink-0">
+      <circle cx="12" cy="12" r="11" fill="#2DD4BF" />
+      <circle cx="8" cy="9" r="2" fill="#0B3B3C" />
+      <circle cx="14.5" cy="7" r="1.3" fill="#0B3B3C" />
+      <circle cx="15" cy="13.5" r="2.6" fill="#0B3B3C" />
+      <circle cx="9" cy="16" r="1.4" fill="#0B3B3C" />
+    </svg>
+  );
+}
+
+/** "Presented by FIZZORA" strip, used in every brand space. */
+function BrandStrip({ label = "Presented by", className = "" }: { label?: string; className?: string }) {
+  return (
+    <div className={`flex items-center gap-2 rounded-lg bg-[#2DD4BF]/12 px-3 py-1.5 text-[12px] font-semibold text-[#9ff3e6] ${className}`}>
+      <BrandMark size={16} />
+      <span>{label} <b className="tracking-wider text-white">{BRAND.name}</b></span>
+      <span className="ml-auto text-[10px] font-medium uppercase tracking-wider opacity-60">Brand space</span>
+    </div>
+  );
+}
 
 type Q = { prompt: string; context: string; options: string[]; correct: number; moment?: string };
 const QUESTIONS: Q[] = [
@@ -68,7 +98,7 @@ function Soon() {
 export function VenueDemo() {
   const params = useSearchParams();
   const venue = VENUES[(params.get("v") ?? "").toLowerCase()] ?? DEFAULT_VENUE;
-  const tag = venue.short.replace(/\s+/g, "").toUpperCase().slice(0, 6);
+  const tag = venue.tag ?? venue.short.replace(/\s+/g, "").toUpperCase().slice(0, 6);
 
   const [stage, setStage] = useState<Stage>("intro");
   const [nick, setNick] = useState("");
@@ -83,8 +113,8 @@ export function VenueDemo() {
   const coupons = useMemo(
     () => [
       makeCoupon("v", venue.name, venue.offer, venue.offerDetail, `${tag}-DEMO`, "Example of the venue's own offer. Show this at the bar."),
-      makeCoupon("b", "Crunch Box (example brand)", "20% OFF", "on your first order", "CRUNCH20",
-        "Example of a partner brand coupon. Brands and offers in the final product will differ."),
+      makeCoupon("b", `${BRAND.name} (example brand)`, "BUY 1 GET 1", "on any FIZZORA drink", "FIZZ2X",
+        "Example of a sponsor brand coupon. FIZZORA is a made-up brand for this demo; real brands and offers will differ."),
     ],
     [venue, tag],
   );
@@ -169,6 +199,7 @@ export function VenueDemo() {
                 "Answer 3 live questions, with a flash offer at the big moment",
                 "Tonight's and the season leaderboard, plus coupons",
                 "The champion card your winners share",
+                "Brand spaces: where a sponsor shows up (example brand)",
                 `Then: big-screen mode, Hall of Fame and what ${venue.short} gets`,
               ].map((t, i) => (
                 <li key={t} className="flex items-center gap-3 rounded-xl bg-surface/70 p-3">
@@ -179,6 +210,9 @@ export function VenueDemo() {
             </ol>
             <PrimaryButton className="mt-8" onClick={() => setStage("name")}>Start the demo</PrimaryButton>
             <GhostButton className="mt-3" onClick={() => setStage("venue")}>Skip to what {venue.short} gets</GhostButton>
+            <GhostButton className="mt-3" onClick={() => { setStage("venue"); setTimeout(() => document.getElementById("brand-spaces")?.scrollIntoView({ behavior: "smooth" }), 50); }}>
+              Skip to brand spaces
+            </GhostButton>
           </section>
         )}
 
@@ -201,6 +235,7 @@ export function VenueDemo() {
             </div>
 
             <div className="mt-3 rounded-2xl border border-[#1f5257] bg-surface p-5">
+              {qi === 0 && <BrandStrip label="This question is brought to you by" className="mb-3" />}
               <p className="text-sm text-[#7fe0c8]">Question {qi + 1} of {QUESTIONS.length} · {q.context}</p>
               <p className="mt-2 font-display text-2xl font-bold leading-snug">{q.prompt}</p>
               {!revealed && picked === null && (
@@ -266,6 +301,7 @@ export function VenueDemo() {
         {stage === "board" && (
           <section className="mt-5">
             <h2 className="font-display text-3xl font-bold">{venue.name} leaderboard</h2>
+            <BrandStrip className="mt-3" />
             <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-black/25 p-1" role="tablist">
               {(["tonight", "season"] as const).map((t) => (
                 <button key={t} role="tab" aria-selected={boardTab === t} onClick={() => setBoardTab(t)}
@@ -301,7 +337,7 @@ export function VenueDemo() {
             <p className="mt-1 text-ink/65">
               {iWon ? "That's you! Share your card." : `${champ.name} won tonight. Top the board and this card is yours.`}
             </p>
-            <ChampionCard venue={venue.name} name={champ.name} pts={champ.pts} />
+            <ChampionCard venue={venue.name} name={champ.name} pts={champ.pts} sponsored />
             <PrimaryButton className="mt-6" onClick={() => {
               const text = `I'm the Champion of ${venue.name} on SportsAura! Play live at your next match night.`;
               if (navigator.share) navigator.share({ text, url: location.href }).catch(() => undefined);
@@ -346,7 +382,7 @@ function Board({ rows }: { rows: { name: string; pts: number; me?: boolean }[] }
   );
 }
 
-function ChampionCard({ venue, name, pts, small }: { venue: string; name: string; pts: number; small?: boolean }) {
+function ChampionCard({ venue, name, pts, small, sponsored }: { venue: string; name: string; pts: number; small?: boolean; sponsored?: boolean }) {
   return (
     <div className={`relative mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-[#ffb020] to-[#ff8a00] text-[#0a0a0a] ${small ? "p-4" : "p-6"}`}>
       <div className="absolute -right-10 -top-10 size-40 rounded-full border-[18px] border-black/10" aria-hidden />
@@ -355,6 +391,11 @@ function ChampionCard({ venue, name, pts, small }: { venue: string; name: string
       <p className={`mt-4 font-display font-extrabold leading-none ${small ? "text-3xl" : "text-5xl"}`}>{name}</p>
       <p className="mt-2 font-semibold">{pts} points · MI vs CSK (sample)</p>
       <p className="mt-4 text-sm font-bold opacity-70">SportsAura · play live at match nights</p>
+      {sponsored && (
+        <p className="mt-3 flex items-center gap-2 border-t border-black/15 pt-3 text-xs font-bold">
+          <BrandMark size={16} /> Champion prize by {BRAND.name}
+        </p>
+      )}
     </div>
   );
 }
@@ -401,7 +442,7 @@ function VenueView({ venue, coupon, tonight, onRestart }: {
                 <span className="rounded-md bg-brand px-2 py-1 text-on-brand">YES 62%</span>
                 <span className="rounded-md bg-black/30 px-2 py-1">NO 38%</span>
               </div>
-              <p className="text-[10px] text-ink/70">Scan the table QR to join</p>
+              <p className="flex items-center gap-1 text-[10px] text-ink/70">Scan the table QR to join · <BrandMark size={11} /> {BRAND.name}</p>
             </div>
             <div className="rounded-lg bg-black/25 p-2 text-[11px]">
               <p className="mb-1 font-bold text-brand">TONIGHT</p>
@@ -410,6 +451,34 @@ function VenueView({ venue, coupon, tonight, onRestart }: {
               ))}
             </div>
           </div>
+        </div>
+      </Section>
+
+      <div id="brand-spaces" className="scroll-mt-4" />
+      <Section title="Brand spaces">
+        <p className="mt-1 text-[15px] text-ink/65">
+          Where a sponsor appears in the game. Shown here with <b>{BRAND.name}</b>, a made-up {BRAND.kind}. Any brand can take these spaces:
+          food delivery, drinks, apparel, telecom or a brand {venue.short} already works with.
+        </p>
+        <div className="mt-4 space-y-3">
+          {[
+            { t: "Sponsored question", d: "\"This question is brought to you by…\" on chosen questions, at peak attention.", m: <BrandStrip label="This question is brought to you by" /> },
+            { t: "Leaderboard title", d: "Tonight's and the season board carry the sponsor's name all night.", m: <BrandStrip /> },
+            { t: "Coupon for every right answer", d: "The brand's own offer lands on the winner's phone, with a link to its app or site.", m: <CouponCard c={makeCoupon("bs", `${BRAND.name} (example brand)`, "BUY 1 GET 1", "on any FIZZORA drink", "FIZZ2X", "Example only.")} compact /> },
+            { t: "Wicket and six moments", d: "A flash offer from the brand when the room is loudest.", m: <BrandStrip label="Wicket moment by" /> },
+            { t: "Champion card and prize", d: "Every shared champion card shows the prize sponsor on Instagram and WhatsApp.", m: <ChampionCard venue={venue.name} name="Rohan" pts={150} small sponsored /> },
+            { t: "Big screen in the venue", d: "The sponsor's logo on the TV between overs, next to the live question.", m: <BrandStrip label="On screen with" /> },
+          ].map((x, i) => (
+            <div key={x.t} className="rounded-2xl border border-[#1f5257] bg-surface p-4">
+              <p className="flex items-center gap-2 text-lg font-bold"><span className="flex size-7 items-center justify-center rounded-full bg-[#2DD4BF] font-display text-sm text-[#0B3B3C]">{i + 1}</span>{x.t}</p>
+              <p className="mb-3 mt-1 text-[15px] text-ink/70">{x.d}</p>
+              {x.m}
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 rounded-2xl border border-[#2DD4BF]/40 bg-[#2DD4BF]/8 p-4 text-[15px]">
+          <p className="font-bold text-[#9ff3e6]">What the brand gets</p>
+          <p className="mt-1 text-ink/75">A report after every match night: how many guests saw each space, coupons won and taps on its offer. Counts only, never any guest&apos;s personal details.</p>
         </div>
       </Section>
 
