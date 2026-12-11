@@ -7,6 +7,7 @@ import { StaffGate, type StaffMember } from "@/components/staff/StaffGate";
 import { LiveConsole } from "@/components/staff/LiveConsole";
 import { CouponBucketPanel, CouponPartnersPanel } from "@/components/staff/Coupons";
 import { CouponDashboardPanel } from "@/components/staff/CouponDashboard";
+import { DemoViewsPanel } from "@/components/staff/DemoViews";
 import {
   EventConfig,
   EventCreate,
@@ -32,7 +33,7 @@ import {
   ThemesPanel,
 } from "@/components/staff/AdminPanels";
 
-type CommonKey = "packs" | "sponsors" | "bucket" | "coupon-dash" | "coupons" | "trivia" | "themes" | "analytics";
+type CommonKey = "packs" | "sponsors" | "bucket" | "coupon-dash" | "demo-views" | "coupons" | "trivia" | "themes" | "analytics";
 type AdminKey = "staff" | "audit" | "settings";
 type Section = StepKey | CommonKey | AdminKey;
 
@@ -51,6 +52,7 @@ const COMMON: { key: CommonKey; label: string }[] = [
   { key: "sponsors", label: "Sponsors" },
   { key: "bucket", label: "Coupon bucket" },
   { key: "coupon-dash", label: "Coupon dashboard" },
+  { key: "demo-views", label: "Demo views" },
   { key: "coupons", label: "Coupon partners" },
   { key: "themes", label: "All themes" },
   { key: "trivia", label: "Trivia rooms" },
@@ -294,6 +296,7 @@ function Console({ staff }: { staff: StaffMember }) {
               {section === "sponsors" && <SponsorsPanel />}
               {section === "bucket" && <CouponBucketPanel />}
               {section === "coupon-dash" && <CouponDashboardPanel />}
+              {section === "demo-views" && <DemoViewsPanel />}
               {section === "coupons" && <CouponPartnersPanel isAdmin={isAdmin} />}
               {section === "themes" && <ThemesPanel />}
               {section === "trivia" && <TriviaPanel isAdmin={isAdmin} />}

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { CouponCard, type MyCoupon } from "@/components/patron/Coupons";
 import { PrimaryButton, GhostButton, inputClass } from "@/components/patron/ui";
 import { RoughDay } from "@/components/patron/RoughDay";
+import { trackDemo, type DemoEvent } from "@/lib/demoTrack";
 
 /* ------------------------------------------------------------------ *
  * Venue demo. Everything here is sample data held in the browser:
@@ -107,7 +108,10 @@ function Soon() {
 
 export function VenueDemo() {
   const params = useSearchParams();
-  const venue = VENUES[(params.get("v") ?? "").toLowerCase()] ?? DEFAULT_VENUE;
+  const vKey = (params.get("v") ?? "").toLowerCase();
+  const venue = VENUES[vKey] ?? DEFAULT_VENUE;
+  const trackKey = VENUES[vKey] ? vKey : "default";
+  const ref = params.get("r");
   const tag = venue.tag ?? venue.short.replace(/\s+/g, "").toUpperCase().slice(0, 6);
 
   const [stage, setStage] = useState<Stage>("intro");
@@ -119,6 +123,26 @@ export function VenueDemo() {
   const [wins, setWins] = useState(0);
   const [left, setLeft] = useState(ANSWER_SECONDS);
   const [boardTab, setBoardTab] = useState<"tonight" | "season">("tonight");
+  const track = (e: DemoEvent) => trackDemo(trackKey, ref, e);
+
+  // Opened, then a ping every 30 seconds while the page is on screen (time spent), up to 20 minutes.
+  useEffect(() => {
+    trackDemo(trackKey, ref, "open");
+    let n = 0;
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible" && n < 40) {
+        n++;
+        trackDemo(trackKey, ref, "ping");
+      }
+    }, 30000);
+    return () => clearInterval(t);
+  }, [trackKey, ref]);
+
+  useEffect(() => {
+    const map: Partial<Record<Stage, DemoEvent>> = { name: "start", play: "joined", board: "board", champion: "champion", venue: "venue" };
+    const e = map[stage];
+    if (e) trackDemo(trackKey, ref, e);
+  }, [stage, trackKey, ref]);
 
   const coupons = useMemo(
     () => [
@@ -149,13 +173,14 @@ export function VenueDemo() {
     if (picked === null || revealed) return;
     const t = setTimeout(() => {
       setRevealed(true);
+      trackDemo(trackKey, ref, (["q1", "q2", "q3"] as const)[Math.min(qi, 2)]);
       if (picked === q.correct) {
         setScore((s) => s + POINTS);
         setWins((w) => w + 1);
       }
     }, 1800);
     return () => clearTimeout(t);
-  }, [picked, revealed, q]);
+  }, [picked, revealed, q, qi, trackKey, ref]);
 
   function next() {
     if (qi + 1 < QUESTIONS.length) {
@@ -165,6 +190,7 @@ export function VenueDemo() {
     }
   }
   function restart() {
+    track("restart");
     setQi(0); setPicked(null); setRevealed(false); setScore(0); setWins(0); setLeft(ANSWER_SECONDS); setBoardTab("tonight"); setStage("intro");
   }
 
@@ -360,7 +386,7 @@ export function VenueDemo() {
           </section>
         )}
 
-        {stage === "venue" && <VenueView venue={venue} coupon={coupons[0]} tonight={tonight} onRestart={restart} />}
+        {stage === "venue" && <VenueView venue={venue} coupon={coupons[0]} tonight={tonight} onRestart={restart} onBrandSpaces={() => track("brand_spaces")} />}
       </div>
     </main>
   );
@@ -419,9 +445,22 @@ function Section({ title, children, soon }: { title: string; children: ReactNode
   );
 }
 
-function VenueView({ venue, coupon, tonight, onRestart }: {
-  venue: Venue; coupon: MyCoupon; tonight: { name: string; pts: number; me?: boolean }[]; onRestart: () => void;
+function VenueView({ venue, coupon, tonight, onRestart, onBrandSpaces }: {
+  venue: Venue; coupon: MyCoupon; tonight: { name: string; pts: number; me?: boolean }[]; onRestart: () => void; onBrandSpaces: () => void;
 }) {
+  // Count "saw the brand spaces" once the section scrolls into view.
+  useEffect(() => {
+    const el = document.getElementById("brand-spaces");
+    if (!el) return;
+    const io = new IntersectionObserver((es) => {
+      if (es.some((x) => x.isIntersecting)) {
+        onBrandSpaces();
+        io.disconnect();
+      }
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [onBrandSpaces]);
   const benefits = [
     { t: "Guests stay for the whole match", d: "A question every few minutes keeps eyes on your screen and tables full through the second innings." },
     { t: `Your own ${venue.short} leaderboards`, d: "Tonight's board and a season board across the series. Regulars come back to defend their spot." },
